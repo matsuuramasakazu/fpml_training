@@ -18,7 +18,7 @@
   2. XML スニペットの誤り（XSD 構造違反・要素順違反・ISDA 業務ルール違反）を見抜くレビュー問題
   3. 必須要素や属性値を組み立てる穴埋め・構成問題
 - **復習の組み込み（Spaced Retrieval）**: L02 以降の各レッスンに、過去のレッスン内容から 1 問の振り返り問題を混ぜる。
-- **教材 XML の事前検証**: レッスンおよびリファレンスに掲載する「正しい XML 例」は、生成時に `.venv/Scripts/python.exe`（`lxml` / `xmlschema`）で `confirmation-5-12_xml/confirmation/fpml-main-5-12.xsd` 準拠を必ず検証する。
+- **教材 XML の事前検証**: レッスンおよびリファレンスに掲載する「正しい XML 例」は、生成時に `.venv/Scripts/python.exe scripts/verify_lessons.py` を実行して `confirmation-5-12_xml/confirmation/fpml-main-5-12.xsd` 準拠・リンク整合・規約遵守を一括検証する。
 - **クイズ設計規約**: `teach` スキルに従い、各選択肢の語数・文字数を極力揃え、正解の位置を偏らせない。
 
 ## リファレンス整備計画（`./reference/*.html`）
