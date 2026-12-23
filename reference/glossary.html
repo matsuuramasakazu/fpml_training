@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>用語・XSD グロッサリ | FpML 5.12 × FX Booking Reference</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+  <nav class="site-nav" aria-label="サイトナビゲーション">
+    <div class="site-nav-inner">
+      <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
+      <div class="site-nav-links">
+        <a href="../lessons/index.html">レッスン一覧</a>
+        <a href="../lessons/0001-confirmation-view-and-message-structure.html">L01 メッセージ基本構造</a>
+        <a href="glossary.html" class="active">用語・XSD グロッサリ</a>
+        <a href="lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page-container">
+    <header class="lesson-header">
+      <div class="lesson-meta">
+        <span class="badge badge-ref">Reference 01</span>
+        <span class="badge badge-time">最終更新: L01 時点</span>
+      </div>
+      <h1>FX / ISDA 業務語 &harr; FpML 5.12 要素・型グロッサリ</h1>
+      <p class="lesson-subtitle">レッスンの進行に合わせて追記される、業務概念と FpML 5.12 Confirmation View XSD 定義の対照クイックリファレンス</p>
+    </header>
+
+    <div class="filter-bar">
+      <input type="search" class="filter-input" data-filter-target="glossary-table" placeholder="用語・要素名・XSD ファイル名で絞り込み（例: isCorrection, Header, executionAdvice）" aria-label="グロッサリ検索">
+    </div>
+
+    <div class="table-wrap">
+      <table id="glossary-table">
+        <thead>
+          <tr>
+            <th>カテゴリ</th>
+            <th>用語 / 要素・型名</th>
+            <th>XSD 定義箇所</th>
+            <th>定義と Booking 設計上のポイント</th>
+            <th>導入回</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>View / 基盤</td>
+            <td><strong>Confirmation View</strong></td>
+            <td><code>fpml-main-5-12.xsd:7</code></td>
+            <td>名前空間 <code>http://www.fpml.org/FpML-5/confirmation</code> を持つ FpML 5.12 の標準ビュー。法的約定確認とポストトレードのビジネスプロセス全般を対象とする。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>View / 基盤</td>
+            <td><code>Document</code> / <code>fpmlVersion</code></td>
+            <td><code>fpml-doc-5-12.xsd:357</code><br><code>:1835</code></td>
+            <td>全 FpML メッセージ・文書の抽象基底型。<code>VersionAttributes.atts</code> によりルート要素に <code>fpmlVersion="5-12"</code> が必須。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>View / 基盤</td>
+            <td><code>dataDocument</code></td>
+            <td><code>fpml-main-5-12.xsd:52</code><br><code>fpml-doc-5-12.xsd:326</code></td>
+            <td>処理意図（ワークフロー指示）を伴わず、取引やポートフォリオの静的データのみを保持するルート要素。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>ルートメッセージ</td>
+            <td><code>requestConfirmation</code><br>(<code>RequestConfirmation</code>)</td>
+            <td><code>fpml-confirmation-processes-5-12.xsd:826</code><br><code>:535</code></td>
+            <td>取引相手方・照合基盤へコンファメーション開始を要求するメッセージ。<code>CorrectableRequestMessage</code> 継承。新規約定・汎用ポストトレード・<code>optionExercise</code> を収容（<code>optionEvent</code>・<code>paymentDetails</code> は不可）。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>ルートメッセージ</td>
+            <td><code>executionNotification</code><br>(<code>ExecutionNotification</code>)</td>
+            <td><code>fpml-confirmation-processes-5-12.xsd:794</code><br><code>:361</code></td>
+            <td>執行プラットフォーム等から参加者へ約定成立を通知するメッセージ。名称に反し <code>CorrectableRequestMessage</code> 継承。新規約定・<code>amendment</code>・オプションイベント全般を収容（<code>termination</code>・<code>novation</code> は不可）。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>ルートメッセージ</td>
+            <td><code>executionAdvice</code><br>(<code>ExecutionAdvice</code>)</td>
+            <td><code>fpml-confirmation-processes-5-12.xsd:799</code><br><code>:305</code></td>
+            <td>第三者（カストディアン・下流ミドル／バック基盤等）へ執行・ポストトレードイベントを通知するメッセージ。<code>CorrectableRequestMessage</code> 継承。全主要イベント群に加え任意の <code>productType</code>・<code>quote</code>・<code>paymentDetails</code> を収容。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>メッセージ基盤型</td>
+            <td><code>CorrectableRequestMessage</code></td>
+            <td><code>fpml-msg-5-12.xsd:30</code></td>
+            <td>後日訂正・取消が可能なリクエストメッセージの基底型。<code>RequestMessageHeader</code>・必須の <code>isCorrection</code>・任意の <code>CorrelationAndSequence.model</code>・任意の <code>OnBehalfOf.model</code> を持つ。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>メッセージ基盤型</td>
+            <td><code>NonCorrectableRequestMessage</code></td>
+            <td><code>fpml-msg-5-12.xsd:186</code></td>
+            <td>訂正不可のリクエスト基底型（<code>*Retracted</code> 取消メッセージ群に使用）。<code>isCorrection</code> を持たない。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>メッセージ基盤型</td>
+            <td><code>NotificationMessage</code></td>
+            <td><code>fpml-msg-5-12.xsd:199</code></td>
+            <td>応答を期待しない通知メッセージの抽象基底型（<code>clearingConfirmed</code>・<code>serviceNotification</code> 等）。<code>NotificationMessageHeader</code> を使い、<code>isCorrection</code> は持たない。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>ヘッダ</td>
+            <td><code>RequestMessageHeader</code></td>
+            <td><code>fpml-msg-5-12.xsd:336</code></td>
+            <td>リクエスト系メッセージ用ヘッダ。<code>messageId</code>（必須）に続けて <code>MessageHeader.model</code>（<code>sentBy</code> 必須、<code>sendTo</code> 任意、<code>creationTimestamp</code> 必須 等）を配置。<code>inReplyTo</code> は持たない。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>ヘッダ</td>
+            <td><code>NotificationMessageHeader</code></td>
+            <td><code>fpml-msg-5-12.xsd:214</code></td>
+            <td><code>NotificationMessage</code> 用ヘッダ。<code>messageId</code> の直後に任意の <code>inReplyTo</code> を配置でき、その後に <code>MessageHeader.model</code> が続く。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>ヘッダ要素</td>
+            <td><code>messageId</code></td>
+            <td><code>fpml-msg-5-12.xsd:169</code><br><code>:176</code></td>
+            <td>1 通のメッセージ送信ごとに発信側が付与する一意識別子。属性 <code>messageIdScheme</code> が必須。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>ヘッダ要素</td>
+            <td><code>sentBy</code> / <code>sendTo</code> / <code>creationTimestamp</code></td>
+            <td><code>fpml-msg-5-12.xsd:649</code></td>
+            <td><code>MessageHeader.model</code> 内のルーティング・生成時刻要素。<code>sentBy</code> と <code>creationTimestamp</code> は必須、<code>sendTo</code> は任意（複数可）。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>制御・追跡</td>
+            <td><code>isCorrection</code></td>
+            <td><code>fpml-msg-5-12.xsd:36</code></td>
+            <td>当該メッセージが以前送信したリクエストの訂正再送かどうかを表す真偽値（<code>false</code> = 初回、<code>true</code> = 訂正）。XSD 上は真偽型チェックのみで、状態遷移の整合性は業務ルール層で検証する。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+          <tr>
+            <td>制御・追跡</td>
+            <td><code>correlationId</code> / <code>sequenceNumber</code></td>
+            <td><code>fpml-msg-5-12.xsd:611</code><br><code>:52</code>, <code>:733</code></td>
+            <td><code>CorrelationAndSequence.model</code> を構成するワークフロー追跡 ID と連番。グループ全体は任意だが、<code>correlationId</code> を記述する場合は <code>sequenceNumber</code>（正の整数）も必ず併記する。</td>
+            <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <footer class="lesson-footer">
+      <div class="lesson-pager">
+        <a href="../lessons/0001-confirmation-view-and-message-structure.html">&larr; L01 メッセージ基本構造へ戻る</a>
+        <a href="lifecycle-matrix.html">ライフサイクル対応マトリクスを見る &rarr;</a>
+      </div>
+      <div class="site-disclaimer">
+        <p><strong>免責事項 (Disclaimer)</strong>: 本ドキュメントは個人の学習・研究目的でAIエージェント（Google Gemini）を用いて生成された私的な資料であり、「現状有姿（AS IS）」で提供されます。作成者は記載内容の正確性・完全性・最新性を保証せず、金融取引・法務・投資等の専門的助言を提供するものではありません。本情報の利用により生じたいかなる損害についても、作成者は一切の責任を負いません。</p>
+      </div>
+    </footer>
+  </main>
+
+  <script src="../assets/quiz.js"></script>
+</body>
+</html>

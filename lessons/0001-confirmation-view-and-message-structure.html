@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 01: Confirmation View の位置づけとメッセージ基本構造 | FpML 5.12 × FX Booking</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+  <nav class="site-nav" aria-label="サイトナビゲーション">
+    <div class="site-nav-inner">
+      <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
+      <div class="site-nav-links">
+        <a href="index.html">レッスン一覧</a>
+        <a href="0001-confirmation-view-and-message-structure.html" class="active">L01 メッセージ基本構造</a>
+        <a href="../reference/glossary.html">用語・XSD グロッサリ</a>
+        <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page-container">
+    <header class="lesson-header">
+      <div class="lesson-meta">
+        <span class="badge badge-module">Module 1: Confirmation View の土台と Booking 構造</span>
+        <span class="badge badge-time">目安時間: 15〜20分</span>
+      </div>
+      <h1>Lesson 01: Confirmation View の位置づけとメッセージ基本構造</h1>
+      <p class="lesson-subtitle">FpML 5.12 のスキーマ階層と、<code>requestConfirmation</code>・<code>executionNotification</code>・<code>executionAdvice</code> の継承構造・ヘッダ設計を整理する</p>
+    </header>
+
+    <section class="objectives-box" aria-label="到達目標">
+      <h2>このレッスンの到達目標</h2>
+      <ul>
+        <li>FpML 5.12 における <strong>Confirmation View</strong> の役割と、ルートスキーマ <code>fpml-main-5-12.xsd</code> からのファイル構成を説明できる。</li>
+        <li><code>requestConfirmation</code>・<code>executionNotification</code>・<code>executionAdvice</code> の継承関係・許容イベント・付属要素の差分を XSD 根拠に基づいて使い分けられる。</li>
+        <li>メッセージヘッダ（<code>RequestMessageHeader</code> / <code>NotificationMessageHeader</code>）および制御要素（<code>isCorrection</code>・<code>correlationId</code>・<code>sequenceNumber</code>）の出現順序と、XSD 検証で担保できる範囲・できない範囲を区別できる。</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>1. Confirmation View の位置づけとスキーマ階層</h2>
+      <p>
+        FpML 5.x では、用途に応じて同じビジネスモデルを複数の「View（ビュー）」として配布しています。本ワークスペースの <code>confirmation-5-12_xml/confirmation/</code> は、その中核となる <strong>Confirmation View</strong>（名前空間 <code>http://www.fpml.org/FpML-5/confirmation</code>、<span class="xsd-ref">fpml-main-5-12.xsd:7</span>）です。
+      </p>
+      <p>
+        Confirmation View は、当事者間の法的約定確認（Trade Confirmation）だけでなく、約定通知・条件変更・解約・ノベーション・権利行使といった取引ライフサイクル全体のビジネスプロセス用メッセージを網羅しています。フロントオフィスの Booking システム設計においては、規制報告専用の Reporting / Transparency View よりも、取引の経済条件とライフサイクルイベントを網羅的に保持できる Confirmation View が基準スキーマとして採用されるのが一般的です。
+      </p>
+
+      <div class="diagram-box" role="img" aria-label="FpML 5.12 Confirmation View のスキーマ構成図">
+        <svg viewBox="0 0 840 240" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:820px;margin:0 auto;">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+            </marker>
+          </defs>
+          <!-- Root -->
+          <rect x="275" y="10" width="290" height="44" rx="6" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+          <text x="420" y="30" text-anchor="middle" font-size="13" font-weight="700" fill="#1e3a8a" font-family="monospace">fpml-main-5-12.xsd</text>
+          <text x="420" y="46" text-anchor="middle" font-size="11" fill="#475569">全スキーマの統合ルート / dataDocument</text>
+
+          <!-- Level 2 -->
+          <line x1="340" y1="54" x2="155" y2="88" stroke="#64748b" stroke-width="1.3" marker-end="url(#arrow)"/>
+          <line x1="420" y1="54" x2="420" y2="88" stroke="#64748b" stroke-width="1.3" marker-end="url(#arrow)"/>
+          <line x1="500" y1="54" x2="685" y2="88" stroke="#64748b" stroke-width="1.3" marker-end="url(#arrow)"/>
+
+          <rect x="20" y="92" width="270" height="50" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+          <text x="155" y="113" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" font-family="monospace">fpml-confirmation-processes</text>
+          <text x="155" y="131" text-anchor="middle" font-size="10.5" fill="#475569">requestConfirmation / executionAdvice 等</text>
+
+          <rect x="305" y="92" width="230" height="50" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+          <text x="420" y="113" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" font-family="monospace">fpml-fx-5-12.xsd</text>
+          <text x="420" y="131" text-anchor="middle" font-size="10.5" fill="#475569">fxSingleLeg / fxSwap / fxOption</text>
+
+          <rect x="550" y="92" width="270" height="50" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+          <text x="685" y="113" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" font-family="monospace">fpml-msg / fpml-business-events</text>
+          <text x="685" y="131" text-anchor="middle" font-size="10.5" fill="#475569">MessageHeader / イベントモデル群</text>
+
+          <!-- Level 3 -->
+          <line x1="155" y1="142" x2="290" y2="178" stroke="#64748b" stroke-width="1.3" marker-end="url(#arrow)"/>
+          <line x1="420" y1="142" x2="420" y2="178" stroke="#64748b" stroke-width="1.3" marker-end="url(#arrow)"/>
+          <line x1="685" y1="142" x2="550" y2="178" stroke="#64748b" stroke-width="1.3" marker-end="url(#arrow)"/>
+
+          <rect x="145" y="182" width="550" height="46" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4"/>
+          <text x="420" y="202" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" font-family="monospace">fpml-doc-5-12.xsd  /  fpml-shared-5-12.xsd  /  fpml-enum-5-12.xsd</text>
+          <text x="420" y="219" text-anchor="middle" font-size="10.5" fill="#475569">Document・Trade 骨格・Party / Account・決済・日付・列挙型などの共通基盤</text>
+        </svg>
+        <div class="diagram-caption">図1: Confirmation View の主要 XSD 依存構造（ルート検証には常に <code>fpml-main-5-12.xsd</code> を指定する）</div>
+      </div>
+
+      <div class="callout callout-note">
+        <div class="callout-title">ルート要素と必須属性 <code>fpmlVersion</code></div>
+        <p>
+          FpML 5.x では、旧 4.x のような <code>&lt;FpML&gt;</code> ラッパーを使わず、<code>&lt;requestConfirmation&gt;</code> や <code>&lt;executionAdvice&gt;</code> などの<strong>メッセージ名が直接 XML ルート要素</strong>になります。すべてのメッセージと文書は抽象型 <code>Document</code>（<span class="xsd-ref">fpml-doc-5-12.xsd:357</span>）を継承しており、<code>VersionAttributes.atts</code>（<span class="xsd-ref">fpml-doc-5-12.xsd:1835</span>）により属性 <code>fpmlVersion="5-12"</code>（正規表現 <code>5-(0|[1-9][0-9]{0,2})</code>、ハイフン区切り）が必須です。なお、処理意図を持たずに取引データだけを格納する場合は <code>dataDocument</code>（<span class="xsd-ref">fpml-main-5-12.xsd:52</span>）が使われます。
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. 3つの主要ルートメッセージの継承関係と使い分け</h2>
+      <p>
+        フロント Booking とその周辺連携で最初に押さえるべきルートメッセージは、<code>requestConfirmation</code>（<span class="xsd-ref">fpml-confirmation-processes-5-12.xsd:826</span>）、<code>executionNotification</code>（<span class="xsd-ref">:794</span>）、<code>executionAdvice</code>（<span class="xsd-ref">:799</span>）の 3 つです。
+      </p>
+
+      <div class="callout callout-warning">
+        <div class="callout-title">XSD 構造上の注意点: <code>executionNotification</code> は <code>NotificationMessage</code> の派生ではない</div>
+        <p>
+          要素名に <code>Notification</code> が含まれるため誤解されやすい点ですが、XSD 定義上 <code>RequestConfirmation</code>（<span class="xsd-ref">:535</span>）、<code>ExecutionNotification</code>（<span class="xsd-ref">:361</span>）、<code>ExecutionAdvice</code>（<span class="xsd-ref">:305</span>）の <strong>3 つはいずれも <code>CorrectableRequestMessage</code>（<span class="xsd-ref">fpml-msg-5-12.xsd:30</span>）を継承</strong>しています。
+        </p>
+        <p>
+          そのため 3 つすべてが <code>RequestMessageHeader</code> を持ち、<code>&lt;isCorrection&gt;</code> が必須です。一方、<code>NotificationMessage</code>（<span class="xsd-ref">fpml-msg-5-12.xsd:199</span>）を継承するのは <code>clearingConfirmed</code>・<code>clearingStatus</code>・<code>approvalStatusNotification</code>・<code>serviceNotification</code> 等の応答不要通知であり、こちらには <code>NotificationMessageHeader</code>（任意の <code>&lt;inReplyTo&gt;</code> を許容）が使われ、<code>&lt;isCorrection&gt;</code> は存在しません。
+        </p>
+      </div>
+
+      <div class="diagram-box" role="img" aria-label="FpML メッセージ型の継承階層図">
+        <svg viewBox="0 0 840 285" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:820px;margin:0 auto;">
+          <defs>
+            <marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+            </marker>
+          </defs>
+          <!-- Document -> Message -->
+          <rect x="330" y="8" width="180" height="32" rx="5" fill="#f8fafc" stroke="#94a3b8"/>
+          <text x="420" y="28" text-anchor="middle" font-size="12" font-family="monospace" fill="#334155">Document (abstract)</text>
+          <line x1="420" y1="40" x2="420" y2="58" stroke="#64748b" marker-end="url(#arrow2)"/>
+
+          <rect x="330" y="60" width="180" height="32" rx="5" fill="#f8fafc" stroke="#94a3b8"/>
+          <text x="420" y="80" text-anchor="middle" font-size="12" font-family="monospace" fill="#334155">Message (abstract)</text>
+
+          <!-- Branch to Request / Notification / Response -->
+          <line x1="360" y1="92" x2="225" y2="120" stroke="#64748b" marker-end="url(#arrow2)"/>
+          <line x1="420" y1="92" x2="520" y2="120" stroke="#64748b" marker-end="url(#arrow2)"/>
+          <line x1="480" y1="92" x2="725" y2="120" stroke="#64748b" marker-end="url(#arrow2)"/>
+
+          <rect x="95" y="122" width="260" height="44" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.4"/>
+          <text x="225" y="140" text-anchor="middle" font-size="11.5" font-weight="700" font-family="monospace" fill="#1e3a8a">RequestMessage (abstract)</text>
+          <text x="225" y="156" text-anchor="middle" font-size="10" fill="#475569">header: RequestMessageHeader（inReplyTo なし）</text>
+
+          <rect x="400" y="122" width="225" height="44" rx="5" fill="#fffbeb" stroke="#d97706"/>
+          <text x="512" y="140" text-anchor="middle" font-size="11.5" font-weight="700" font-family="monospace" fill="#92400e">NotificationMessage</text>
+          <text x="512" y="156" text-anchor="middle" font-size="10" fill="#78350f">header: NotificationMessageHeader</text>
+
+          <rect x="640" y="122" width="185" height="44" rx="5" fill="#f8fafc" stroke="#94a3b8"/>
+          <text x="732" y="140" text-anchor="middle" font-size="11.5" font-weight="700" font-family="monospace" fill="#334155">ResponseMessage</text>
+          <text x="732" y="156" text-anchor="middle" font-size="10" fill="#475569">inReplyTo 必須</text>
+
+          <!-- Correctable / NonCorrectable -->
+          <line x1="175" y1="166" x2="145" y2="194" stroke="#64748b" marker-end="url(#arrow2)"/>
+          <line x1="275" y1="166" x2="365" y2="194" stroke="#64748b" marker-end="url(#arrow2)"/>
+
+          <rect x="18" y="196" width="258" height="44" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+          <text x="147" y="214" text-anchor="middle" font-size="11.5" font-weight="700" font-family="monospace" fill="#1e3a8a">CorrectableRequestMessage</text>
+          <text x="147" y="230" text-anchor="middle" font-size="10" fill="#1e40af">isCorrection(必須) + CorrelationAndSequence</text>
+
+          <rect x="292" y="196" width="215" height="44" rx="5" fill="#f8fafc" stroke="#94a3b8"/>
+          <text x="400" y="214" text-anchor="middle" font-size="11" font-weight="700" font-family="monospace" fill="#334155">NonCorrectableRequestMessage</text>
+          <text x="400" y="230" text-anchor="middle" font-size="10" fill="#475569">*Retracted 系（isCorrection なし）</text>
+
+          <!-- Concrete 3 messages -->
+          <line x1="147" y1="240" x2="147" y2="253" stroke="#1d4ed8" stroke-width="1.5"/>
+          <rect x="18" y="253" width="490" height="26" rx="4" fill="#dbeafe" stroke="#1d4ed8"/>
+          <text x="263" y="270" text-anchor="middle" font-size="11.5" font-weight="700" font-family="monospace" fill="#1e3a8a">requestConfirmation  |  executionNotification  |  executionAdvice</text>
+        </svg>
+        <div class="diagram-caption">図2: <code>fpml-msg-5-12.xsd</code> および <code>fpml-confirmation-processes-5-12.xsd</code> における継承関係</div>
+      </div>
+
+      <p>
+        同じ <code>CorrectableRequestMessage</code> を継承する 3 つのメッセージは、<strong>想定する業務プロセス</strong>と、<strong>ボディに格納できるイベント・付属要素の範囲</strong>で明確に差別化されています。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>比較軸</th>
+              <th><code>requestConfirmation</code><br><span class="xsd-ref">fpml-confirmation-processes:535</span></th>
+              <th><code>executionNotification</code><br><span class="xsd-ref">fpml-confirmation-processes:361</span></th>
+              <th><code>executionAdvice</code><br><span class="xsd-ref">fpml-confirmation-processes:305</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>主たる業務用途</strong></td>
+              <td>取引相手方または照合基盤に対するコンファメーション（約定照合）プロセスの開始</td>
+              <td>執行プラットフォーム（Venue / ECN 等）から参加者への約定成立通知</td>
+              <td>第三者（カストディアン、運用管理、下流バック・ミドル基盤等）への執行・変更通知</td>
+            </tr>
+            <tr>
+              <td><strong>基底型・ヘッダ型</strong></td>
+              <td><code>CorrectableRequestMessage</code><br><code>RequestMessageHeader</code></td>
+              <td><code>CorrectableRequestMessage</code><br><code>RequestMessageHeader</code></td>
+              <td><code>CorrectableRequestMessage</code><br><code>RequestMessageHeader</code></td>
+            </tr>
+            <tr>
+              <td><strong>新規約定</strong><br>(<code>trade</code> / <code>tradePackage</code>)</td>
+              <td><span class="tag-yes">可</span> (<code>TradingAndPostTradeEvents.model</code>)</td>
+              <td><span class="tag-yes">可</span> (<code>TradingEventsBase.model</code>)</td>
+              <td><span class="tag-yes">可</span> (<code>TradingEventsBase.model</code>)</td>
+            </tr>
+            <tr>
+              <td><strong>汎用ポストトレード</strong><br>(<code>amendment</code> / <code>increase</code> / <code>termination</code> / <code>novation</code> / <code>withdrawal</code> / <code>observation</code> / <code>reset</code>)</td>
+              <td><span class="tag-yes">すべて可</span><br>(<code>PostTradeEventsBase.model</code>)</td>
+              <td><span class="tag-no">限定的</span><br><strong><code>amendment</code> のみ可</strong>（解約・ノベーション等は不可）</td>
+              <td><span class="tag-yes">すべて可</span><br>(<code>PostTradeEventsBase.model</code> + <code>change</code>)</td>
+            </tr>
+            <tr>
+              <td><strong>オプションイベント</strong><br>(<code>optionExercise</code> / <code>optionExpiry</code> / <code>optionEvent</code>)</td>
+              <td><span class="tag-no">限定的</span><br><strong><code>optionExercise</code> のみ可</strong></td>
+              <td><span class="tag-yes">すべて可</span><br>(<code>OptionsEventsBase.model</code>)</td>
+              <td><span class="tag-yes">すべて可</span><br>(<code>OptionsEventsBase.model</code>)</td>
+            </tr>
+            <tr>
+              <td><strong>付属要素</strong><br>(<code>productType</code> / <code>quote</code> / <code>collateralization</code> / <code>paymentDetails</code>)</td>
+              <td><span class="tag-no">なし</span></td>
+              <td><code>quote</code> (<code>EventValuation.model</code>)・<code>collateralization</code> が任意</td>
+              <td><code>productType</code>・<code>quote</code>・<code>collateralization</code>・<strong><code>paymentDetails</code></strong> が任意</td>
+            </tr>
+            <tr>
+              <td><strong>取消メッセージ</strong><br>(<code>NonCorrectableRequestMessage</code>)</td>
+              <td><code>requestConfirmationRetracted</code></td>
+              <td><code>executionRetracted</code></td>
+              <td><code>executionAdviceRetracted</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. メッセージヘッダと追跡・制御要素の厳密な出現順序</h2>
+      <p>
+        FpML の XSD はすべて <code>&lt;xsd:sequence&gt;</code> で構成されているため、<strong>要素の記述順序が 1 つでも入れ替わると XSD 検証エラー</strong>になります。<code>CorrectableRequestMessage</code> 系（3 メッセージ共通）の先頭ブロックは、以下の順序で固定されています。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>階層・出現順</th>
+              <th>要素名</th>
+              <th>必須 / 多重度</th>
+              <th>役割と XSD 制約（参照）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1. <code>header</code> 内 (1)</td>
+              <td><code>messageId</code></td>
+              <td><strong>必須</strong> (1)</td>
+              <td>送信側が採番するメッセージ固有 ID。属性 <code>messageIdScheme</code> が必須（<span class="xsd-ref">fpml-msg-5-12.xsd:169, 176</span>）。</td>
+            </tr>
+            <tr>
+              <td>1. <code>header</code> 内 (2)</td>
+              <td><code>sentBy</code></td>
+              <td><strong>必須</strong> (1)</td>
+              <td>メッセージ発信元のアドレス（BIC やシステム ID）。属性 <code>messageAddressScheme</code> は任意（<span class="xsd-ref">:654</span>）。</td>
+            </tr>
+            <tr>
+              <td>1. <code>header</code> 内 (3)</td>
+              <td><code>sendTo</code></td>
+              <td>任意 (0..&infin;)</td>
+              <td>宛先アドレス。複数指定可能。省略しても XSD 違反にはならない（<span class="xsd-ref">:659</span>）。</td>
+            </tr>
+            <tr>
+              <td>1. <code>header</code> 内 (4)</td>
+              <td><code>copyTo</code></td>
+              <td>任意 (0..&infin;)</td>
+              <td>参照用コピーの送付先アドレス（<span class="xsd-ref">:664</span>）。</td>
+            </tr>
+            <tr>
+              <td>1. <code>header</code> 内 (5)</td>
+              <td><code>creationTimestamp</code></td>
+              <td><strong>必須</strong> (1)</td>
+              <td>発信元システムでのメッセージ生成日時（<code>xsd:dateTime</code> 型、タイムゾーン付き推奨）（<span class="xsd-ref">:669</span>）。</td>
+            </tr>
+            <tr>
+              <td>1. <code>header</code> 内 (6〜)</td>
+              <td><code>expiryTimestamp</code> / <code>implementationSpecification</code> / <code>partyMessageInformation</code> / <code>dsig:Signature</code></td>
+              <td>すべて任意</td>
+              <td>有効期限、準拠仕様バージョン、当事者別メッセージ補足、XML 署名（<span class="xsd-ref">:674-690</span>）。</td>
+            </tr>
+            <tr>
+              <td>2. ルート直下 (1)</td>
+              <td><code>isCorrection</code></td>
+              <td><strong>必須</strong> (1)</td>
+              <td>直前の同一リクエストの訂正かどうかを示す <code>xsd:boolean</code>（<code>false</code> = 初回送信、<code>true</code> = 訂正再送）（<span class="xsd-ref">:36</span>）。</td>
+            </tr>
+            <tr>
+              <td>2. ルート直下 (2)</td>
+              <td><code>parentCorrelationId</code>（任意）<br><code>correlationId</code>（グループ内必須）<br><code>sequenceNumber</code>（グループ内必須）</td>
+              <td>グループ全体が任意 (0..1)</td>
+              <td><code>CorrelationAndSequence.model</code>（<span class="xsd-ref">:611</span>）。<strong><code>correlationId</code> を記述した場合、<code>sequenceNumber</code>（正の整数）も必ずセットで記述する</strong>必要がある。属性 <code>correlationIdScheme</code> は必須（<span class="xsd-ref">:52</span>）。</td>
+            </tr>
+            <tr>
+              <td>2. ルート直下 (3)</td>
+              <td><code>onBehalfOf</code></td>
+              <td>任意 (0..1)</td>
+              <td>代理送信時に対象となる当事者・口座を明示する（<span class="xsd-ref">fpml-shared-5-12.xsd:4473</span>）。</td>
+            </tr>
+            <tr>
+              <td>3. ボディ</td>
+              <td>イベント要素（<code>trade</code> 等） &rarr; <code>party</code> / <code>account</code></td>
+              <td>イベント 1 つ必須、<code>party</code> 1 つ以上必須</td>
+              <td><code>PartiesAndAccounts.model</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:4508</span>）は常にメッセージ末尾に配置する。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>公式 XSD 検証済みの最小構成例（FX Spot USD/JPY）</h3>
+      <p>
+        公式サンプル <code>products/fx-derivatives/fx-ex01-fx-spot.xml</code> の構造をベースにした、銀行フロントの USD/JPY Spot 約定に対する <code>requestConfirmation</code> と <code>executionAdvice</code> の比較例です（いずれも <code>fpml-main-5-12.xsd</code> に対する XSD 検証を通過しています）。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>例1: 対外照合開始用の requestConfirmation（最小有効構成）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>MSG-20261223-001<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-23T09:15:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+<span class="xml-hl">  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span></span>
+<span class="xml-hl">  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-FX-0001<span class="xml-tag">&lt;/correlationId&gt;</span></span>
+<span class="xml-hl">  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span></span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-comment">&lt;!-- tradeHeader + fxSingleLeg（詳細は L02〜L04 で扱う） --&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"party1"</span><span class="xml-tag">&gt;</span>
+    <span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span>
+  <span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"party2"</span><span class="xml-tag">&gt;</span>
+    <span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>529900DTJ5A7S5UCBB52<span class="xml-tag">&lt;/partyId&gt;</span>
+  <span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>例2: 下流・第三者通知用の executionAdvice（ヘッダ〜制御部と差分要素）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdvice</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-20261223-001<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>CUSTODIAN-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-23T09:16:10Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>BOOK-FX-0001<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+<span class="xml-hl">  <span class="xml-tag">&lt;productType&gt;</span>ForeignExchange:Spot<span class="xml-tag">&lt;/productType&gt;</span>  <span class="xml-comment">&lt;!-- executionAdvice 固有の任意要素 --&gt;</span></span>
+  <span class="xml-tag">&lt;trade&gt;</span> ... <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-comment">&lt;!-- 必要に応じて &lt;quote&gt;・&lt;collateralization&gt;・&lt;paymentDetails&gt; を配置可能 --&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"party1"</span><span class="xml-tag">&gt;</span> ... <span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"party2"</span><span class="xml-tag">&gt;</span> ... <span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/executionAdvice&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. フロント Booking 実務マッピングメモ</h2>
+
+      <div class="callout callout-practice">
+        <div class="callout-title">実務論点 1: 対外部 Confirmation と社内 Booking イベント通知のメッセージ種別選定</div>
+        <ul>
+          <li><strong>対外マッチング / コンファメーション連携</strong>（例：Swift / Osttra / 取引相手先との約定照合）：業務意図どおり <code>requestConfirmation</code> を使用する。照合結果（<code>confirmationStatus</code>・<code>confirmationAgreed</code>・<code>confirmationDisputed</code>）の応答フローと対になっている。</li>
+          <li><strong>執行プラットフォーム（ECN / リクイディティプロバイダ）からの約定取込</strong>：<code>executionNotification</code> が標準。ただし XSD 上、解約（<code>termination</code>）やノベーション（<code>novation</code>）は格納できないため、社内 Booking 後のライフサイクル全体を 1 つのメッセージ型で下流へ流したい場合は不向き。</li>
+          <li><strong>フロント Booking 基盤からミドル・バック・カストディアンへのイベント配信</strong>：<code>executionAdvice</code> が適している。<code>TradingEventsBase.model</code>・<code>PostTradeEventsBase.model</code>・<code>ChangeEventsBase.model</code>・<code>OptionsEventsBase.model</code> のすべてを収容でき、かつ <code>paymentDetails</code>（決済明細）や <code>quote</code>（評価・プライス情報）を任意で添付できるため、社内 E2E イベントバスとして統一しやすい。</li>
+        </ul>
+      </div>
+
+      <div class="callout callout-practice">
+        <div class="callout-title">実務論点 2: <code>messageId</code>・<code>correlationId</code>・<code>sequenceNumber</code> の設計分離</div>
+        <p>
+          Booking システム間連携では、以下の 3 つの粒度を混同しない設計が重要です。
+        </p>
+        <ul>
+          <li><code>messageId</code>：<strong>1 通の XML メッセージ送信ごと</strong>に毎回ユニークに採番（再送・訂正時も新しい ID を振る）。</li>
+          <li><code>correlationId</code>：<strong>1 つのビジネスイベント／ワークフロー単位</strong>で共有する ID（初回送信、その訂正 <code>isCorrection=true</code>、取消 <code>*Retracted</code>、応答 <code>*Acknowledgement</code> を束ねる）。<code>fpml-msg-5-12.xsd:41</code> の注釈でも、応答を待たずに訂正・取消を行えるよう発信側が初回から付与することを推奨している。</li>
+          <li><code>sequenceNumber</code>：同一 <code>correlationId</code> かつ同一発信元からのメッセージ順序を単調増加（<code>1, 2, 3...</code>、欠番は許容）で管理する。</li>
+        </ul>
+        <p>
+          取引自体を長期識別する社内 Trade ID や USI / UTI はメッセージヘッダではなく <code>tradeHeader/partyTradeIdentifier</code> に置きます（L02 で詳述）。
+        </p>
+      </div>
+
+      <div class="callout callout-warning">
+        <div class="callout-title">実務論点 3: XSD 検証で止まるエラー vs 業務ルール・Schematron で検証すべきエラー</div>
+        <p>
+          XSD（<code>fpml-main-5-12.xsd</code>）は<strong>要素名・データ型・出現順序・多重度・必須属性</strong>のみを検証します。たとえば <code>&lt;isCorrection&gt;true&lt;/isCorrection&gt;</code> と <code>&lt;sequenceNumber&gt;1&lt;/sequenceNumber&gt;</code> を組み合わせた初回送信 XML は、型と順序が正しいため <strong>XSD 検証は通過</strong>します。メッセージ状態遷移の整合性（「初回は <code>isCorrection=false</code>」「訂正時は同一 <code>correlationId</code> で <code>sequenceNumber</code> を増加させる」など）は、受信側アプリケーションまたは Schematron ルール層で別途チェックする設計が必要です。
+        </p>
+      </div>
+    </section>
+
+    <section class="quiz-section" aria-label="理解度確認演習">
+      <h2>5. インタラクティブ演習（全 4 問）</h2>
+      <p>ここまでの XSD 根拠と Booking 設計論点を使って、メッセージ選定・XML レビュー・構造組み立てを確認します。</p>
+
+      <div class="quiz-toolbar">
+        <span id="quiz-score-text" class="quiz-score">進捗: 0 / 4 問回答済み（正解: 0 / 4）</span>
+        <button type="button" id="quiz-reset-all" class="btn btn-secondary">すべての演習をリセット</button>
+      </div>
+
+      <!-- Q1: Mapping Judgment -->
+      <article class="quiz-card" data-quiz-id="l01-q1" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q1</span>
+          <span class="quiz-type-tag">マッピング判断</span>
+        </div>
+        <p class="quiz-prompt">
+          フロントオフィスの FX Booking 基盤から、社内の決済・バックオフィス基盤および外部カストディアンへ向けて、新規約定だけでなく「部分解約（<code>termination</code>）」「ノベーション（<code>novation</code>）」「オプションバリア発生（<code>optionEvent</code>）」を含む一連のイベントを 1 種類のルートメッセージで通知し、必要に応じて決済明細（<code>paymentDetails</code>）も添付したい。FpML 5.12 Confirmation View の XSD 定義に照らして適切な設計はどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>requestConfirmation</code>（<code>fpml-confirmation-processes-5-12.xsd:535</code>）は <code>TradingAndPostTradeEvents.model</code> を持つため解約やノベーションは格納できますが、<code>optionEvent</code>（バリア・タッチイベント）および <code>paymentDetails</code> は XSD 上定義されていません。">
+            <span class="quiz-option-label">A</span>
+            <span><code>requestConfirmation</code>（照合要求用で、決済詳細と解約イベントを格納可能）</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>executionNotification</code>（<code>fpml-confirmation-processes-5-12.xsd:361</code>）は <code>TradingEventsBase.model</code>・<code>amendment</code>・<code>OptionsEventsBase.model</code> のみを許容しており、<code>termination</code>・<code>novation</code>・<code>paymentDetails</code> は格納できません。">
+            <span class="quiz-option-label">B</span>
+            <span><code>executionNotification</code>（約定通知用で、解約イベント全般をそのまま格納可能）</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>executionAdvice</code>（<code>fpml-confirmation-processes-5-12.xsd:305</code>）は第三者・下流基盤への通知向けであり、<code>TradingEventsBase.model</code>・<code>PostTradeEventsBase.model</code>・<code>ChangeEventsBase.model</code>・<code>OptionsEventsBase.model</code> のすべてと任意の <code>paymentDetails</code> を収容できます。">
+            <span class="quiz-option-label">C</span>
+            <span><code>executionAdvice</code>（第三者通知用で、解約イベントと決済詳細を格納可能）</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>dataDocument</code>（<code>fpml-doc-5-12.xsd:326</code>）は処理意図を持たずに <code>trade</code> や <code>portfolio</code> のデータを保持する文書型であり、ポストトレードイベント要素や <code>paymentDetails</code> は持ちません。">
+            <span class="quiz-option-label">D</span>
+            <span><code>dataDocument</code>（処理意図なしの文書で、イベント種別と決済詳細を格納可能）</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q2: XML Defect Review -->
+      <article class="quiz-card" data-quiz-id="l01-q2" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q2</span>
+          <span class="quiz-type-tag">XML レビュー（XSD 構造違反）</span>
+        </div>
+        <p class="quiz-prompt">
+          以下の <code>executionNotification</code> XML は <code>fpml-main-5-12.xsd</code> に対する XSD 検証でエラーになります。直接の原因として正しい指摘はどれか。
+        </p>
+        <div class="code-block">
+          <div class="code-header">
+            <span>レビュー対象 XML（executionNotification）</span>
+            <span class="code-status-err">XSD Invalid</span>
+          </div>
+<pre><code><span class="xml-tag">&lt;executionNotification</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.fxvenue.example.com/msg-id"</span><span class="xml-tag">&gt;</span>EXEC-90013<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;inReplyTo</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ORD-5501<span class="xml-tag">&lt;/inReplyTo&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fxvenue.example.com/party-id"</span><span class="xml-tag">&gt;</span>FXVENUE01<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-23T09:15:02Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.fxvenue.example.com/corr-id"</span><span class="xml-tag">&gt;</span>VENUE-CORR-9001<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span> ... <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"party1"</span><span class="xml-tag">&gt;</span> ... <span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"party2"</span><span class="xml-tag">&gt;</span> ... <span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/executionNotification&gt;</span></code></pre>
+        </div>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>MessageHeader.model</code>（<code>fpml-msg-5-12.xsd:659</code>）では <code>&lt;sendTo&gt;</code> は <code>minOccurs="0"</code>（任意）であり、公式サンプル <code>msg-ex90-trade-execution-date-time.xml</code> でも省略されています。">
+            <span class="quiz-option-label">A</span>
+            <span><code>&lt;sendTo&gt;</code> が省略されており、<code>MessageHeader.model</code> の必須要件に違反している。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>ExecutionNotification</code> は <code>NotificationMessage</code> ではなく <code>CorrectableRequestMessage</code> を継承しているため、<code>header</code> 型は <code>RequestMessageHeader</code>（<code>fpml-msg-5-12.xsd:336</code>）になります。<code>RequestMessageHeader</code> には <code>&lt;inReplyTo&gt;</code> が定義されておらず、<code>&lt;messageId&gt;</code> の直後に <code>&lt;sentBy&gt;</code> が期待されます。">
+            <span class="quiz-option-label">B</span>
+            <span><code>&lt;inReplyTo&gt;</code> が含まれており、<code>RequestMessageHeader</code> の要素定義に違反している。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>ExecutionNotification</code>（<code>fpml-confirmation-processes-5-12.xsd:361</code>）は <code>CorrectableRequestMessage</code> を継承するため、<code>&lt;isCorrection&gt;</code> は違反ではなく必須要素です。">
+            <span class="quiz-option-label">C</span>
+            <span><code>&lt;isCorrection&gt;</code> が含まれており、<code>NotificationMessage</code> の継承定義に違反している。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>sequenceNumber</code> は <code>xsd:positiveInteger</code>（<code>fpml-msg-5-12.xsd:738</code>）であり、初回の値として <code>1</code> を指定するのは正当です。">
+            <span class="quiz-option-label">D</span>
+            <span><code>&lt;sequenceNumber&gt;</code> が <code>1</code> であり、<code>CorrelationAndSequence.model</code> に違反している。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q3: XSD vs Business Rule Boundary -->
+      <article class="quiz-card" data-quiz-id="l01-q3" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q3</span>
+          <span class="quiz-type-tag">仕様レビュー（XSD 検証 vs 業務ルール）</span>
+        </div>
+        <p class="quiz-prompt">
+          新規約定した FX Spot の<strong>初回コンファメーション依頼</strong>として、開発チームが以下の <code>requestConfirmation</code> を生成しました（<code>&lt;trade&gt;</code> と <code>&lt;party&gt;</code> は正常と仮定）。この XML に対する XSD 検証結果とレビュー判断として正しいものはどれか。
+        </p>
+        <div class="code-block">
+          <div class="code-header">
+            <span>レビュー対象 XML（新規約定の初回送信）</span>
+            <span>判定対象</span>
+          </div>
+<pre><code><span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>MSG-20261223-003<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-23T09:25:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>true<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-FX-0003<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span> ... <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"party1"</span><span class="xml-tag">&gt;</span> ... <span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"party2"</span><span class="xml-tag">&gt;</span> ... <span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+        </div>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="XSD 上は <code>isCorrection</code> が <code>xsd:boolean</code>、<code>sequenceNumber</code> が <code>xsd:positiveInteger</code> であり構文・順序も正しいため <strong>XSD 検証は通過</strong>します。しかし <code>isCorrection</code> は「以前のリクエストを訂正するメッセージか」を示すフラグ（<code>fpml-msg-5-12.xsd:38</code>）であるため、初回送信で <code>true</code> を立てるのは業務ルール・プロトコル上の誤りです。">
+            <span class="quiz-option-label">A</span>
+            <span>XSD 検証は通過するが、<code>isCorrection</code> が <code>true</code> の初回送信であり業務ルール上の誤りがある。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="XSD 1.0 では要素間の値依存制約（<code>isCorrection=true</code> なら <code>sequenceNumber &ge; 2</code>）を表現できないため、XSD 検証では失敗しません。こうした状態整合性はアプリケーション側や Schematron 側で検知する必要があります。">
+            <span class="quiz-option-label">B</span>
+            <span>XSD 検証で失敗し、<code>isCorrection</code> が <code>true</code> の場合は <code>sequenceNumber</code> が 2 以上必須となる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>isCorrection</code> は「将来訂正可能か」ではなく「<strong>このメッセージ自体が以前のリクエストの訂正か</strong>」（<code>fpml-msg-5-12.xsd:38</code>）を表します。新規の初回送信では <code>false</code> にします。">
+            <span class="quiz-option-label">C</span>
+            <span>XSD 検証は通過し、初回送信であっても訂正可能なメッセージなら <code>isCorrection</code> は <code>true</code> にする。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>RequestConfirmation</code> は <code>CorrectableRequestMessage</code> を継承しており、<code>CorrelationAndSequence.model</code> により <code>correlationId</code> と <code>sequenceNumber</code> は併用する設計（むしろ片方だけの記述が不可）です。">
+            <span class="quiz-option-label">D</span>
+            <span>XSD 検証で失敗し、<code>requestConfirmation</code> では <code>correlationId</code> と <code>sequenceNumber</code> を併用できない。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q4: Builder Exercise -->
+      <article class="quiz-card" data-quiz-id="l01-q4" data-quiz-type="builder"
+        data-explanation-correct="5つのスロットすべてが FpML 5.12 XSD の定義（<code>VersionAttributes.atts</code>、<code>RequestMessageHeader</code>、<code>CorrectableRequestMessage</code>、<code>CorrelationAndSequence.model</code>）に準拠しています。特に <code>correlationId</code> を記述した場合は <code>sequenceNumber</code> が必須セットになる点と、<code>isCorrection</code> が <code>correlationId</code> より前に来る順序が実務でよく問われます。"
+        data-explanation-incorrect="XSD の <code>xsd:sequence</code> は要素順と必須セットに厳格です。第3節の出現順テーブルを確認して再挑戦してください。">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q4</span>
+          <span class="quiz-type-tag">XML 組み立て演習</span>
+        </div>
+        <p class="quiz-prompt">
+          新規 FX Spot の初回コンファメーション要求（<code>requestConfirmation</code>）について、XSD 準拠の属性値およびヘッダ・制御要素の順序になるよう、5 つの空欄を選択してください。
+        </p>
+
+        <div class="builder-xml">
+          &lt;requestConfirmation xmlns="http://www.fpml.org/FpML-5/confirmation" fpmlVersion="<select class="builder-select" data-answer="5-12" data-slot-label="空欄1 (fpmlVersion)" aria-label="空欄1 fpmlVersion"><option value="">-- 選択 --</option><option value="5.12">5.12</option><option value="5-12">5-12</option><option value="v5-12">v5-12</option></select>"&gt;<br>
+          &nbsp;&nbsp;&lt;header&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="messageId" data-slot-label="空欄2 (header先頭要素)" aria-label="空欄2 header先頭要素"><option value="">-- 選択 --</option><option value="sentBy">sentBy</option><option value="messageId">messageId</option><option value="inReplyTo">inReplyTo</option></select> messageIdScheme="http://www.banka.example.com/msg-id"&gt;MSG-001&lt;/...&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;sentBy&gt;BANKJPJT&lt;/sentBy&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;sendTo&gt;CPTYUS33&lt;/sendTo&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="creationTimestamp" data-slot-label="空欄3 (header必須時刻)" aria-label="空欄3 header必須時刻"><option value="">-- 選択 --</option><option value="expiryTimestamp">expiryTimestamp</option><option value="inReplyTo">inReplyTo</option><option value="creationTimestamp">creationTimestamp</option></select>&gt;2026-12-23T09:15:00Z&lt;/...&gt;<br>
+          &nbsp;&nbsp;&lt;/header&gt;<br>
+          &nbsp;&nbsp;&lt;<select class="builder-select" data-answer="isCorrection" data-slot-label="空欄4 (header直後の必須要素)" aria-label="空欄4 header直後の必須要素"><option value="">-- 選択 --</option><option value="correlationId">correlationId</option><option value="isCorrection">isCorrection</option><option value="onBehalfOf">onBehalfOf</option></select>&gt;false&lt;/...&gt;<br>
+          &nbsp;&nbsp;&lt;correlationId correlationIdScheme="http://www.banka.example.com/corr-id"&gt;CORR-001&lt;/correlationId&gt;<br>
+          &nbsp;&nbsp;&lt;<select class="builder-select" data-answer="sequenceNumber" data-slot-label="空欄5 (correlationId直後の必須要素)" aria-label="空欄5 correlationId直後の必須要素"><option value="">-- 選択 --</option><option value="sequenceNumber">sequenceNumber</option><option value="parentCorrelationId">parentCorrelationId</option><option value="inReplyTo">inReplyTo</option></select>&gt;1&lt;/...&gt;<br>
+          &nbsp;&nbsp;&lt;trade&gt; ... &lt;/trade&gt;<br>
+          &nbsp;&nbsp;&lt;party id="party1"&gt; ... &lt;/party&gt;<br>
+          &lt;/requestConfirmation&gt;
+        </div>
+
+        <div class="builder-actions">
+          <button type="button" class="btn btn-primary builder-check">解答を判定する</button>
+          <button type="button" class="btn btn-secondary builder-reset">やり直す</button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+    </section>
+
+    <section class="source-box" aria-label="推奨一次ソース">
+      <h2>推奨一次ソース（確認先）</h2>
+      <ul>
+        <li><strong>ワークスペース XSD（最優先の一次根拠）</strong>:
+          <code>confirmation-5-12_xml/confirmation/fpml-msg-5-12.xsd</code>（<code>CorrectableRequestMessage</code> :30、<code>MessageHeader</code> :164、<code>NotificationMessageHeader</code> :214、<code>RequestMessageHeader</code> :336、<code>CorrelationAndSequence.model</code> :611、<code>MessageHeader.model</code> :649）および
+          <code>fpml-confirmation-processes-5-12.xsd</code>（<code>ExecutionAdvice</code> :305、<code>ExecutionNotification</code> :361、<code>RequestConfirmation</code> :535）。</li>
+        <li><strong>ワークスペース公式サンプル XML</strong>:
+          <code>confirmation-5-12_xml/confirmation/products/fx-derivatives/fx-ex01-fx-spot.xml</code>（<code>requestConfirmation</code>）、
+          <code>confirmation-5-12_xml/confirmation/business-processes/execution-notification/msg-ex90-trade-execution-date-time.xml</code>（<code>executionNotification</code>）、
+          <code>confirmation-5-12_xml/confirmation/business-processes/execution-advice/msg-ex51-execution-advice-trade-initiation-C01-00.xml</code>（<code>executionAdvice</code>）。</li>
+        <li><strong>関連リファレンス</strong>:
+          <a href="../reference/glossary.html">用語・XSD グロッサリ</a> /
+          <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a></li>
+      </ul>
+    </section>
+
+    <section class="followup-box" aria-label="質問の案内">
+      <h2>疑問点があればエージェントに質問してください</h2>
+      <p>
+        「自社の Booking 基盤からミドル・バックへの通知に <code>executionAdvice</code> と <code>dataDocument</code> のどちらを採るべきか」「<code>onBehalfOf</code> はどのような実務ケースで使うのか」「<code>parentCorrelationId</code> を使ったイベント連鎖の具体例が見たい」など、実務に引き寄せた疑問や深掘りしたい点があれば、そのままチャットで質問してください。
+      </p>
+    </section>
+
+    <footer class="lesson-footer">
+      <div class="lesson-pager">
+        <span>前へ: （最初のレッスンです）</span>
+        <span>次へ: L02 取引主体・口座・識別子と Booking 構造（準備予定）</span>
+      </div>
+      <div class="site-disclaimer">
+        <p><strong>免責事項 (Disclaimer)</strong>: 本ドキュメントは個人の学習・研究目的でAIエージェント（Google Gemini）を用いて生成された私的な資料であり、「現状有姿（AS IS）」で提供されます。作成者は記載内容の正確性・完全性・最新性を保証せず、金融取引・法務・投資等の専門的助言を提供するものではありません。本情報の利用により生じたいかなる損害についても、作成者は一切の責任を負いません。</p>
+      </div>
+    </footer>
+  </main>
+
+  <script src="../assets/quiz.js"></script>
+</body>
+</html>

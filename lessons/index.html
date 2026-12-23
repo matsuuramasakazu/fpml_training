@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>レッスン一覧 | FpML 5.12 Confirmation View × FX Booking</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+  <nav class="site-nav" aria-label="サイトナビゲーション">
+    <div class="site-nav-inner">
+      <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
+      <div class="site-nav-links">
+        <a href="index.html" class="active">レッスン一覧</a>
+        <a href="0001-confirmation-view-and-message-structure.html">最新: L01</a>
+        <a href="../reference/glossary.html">用語・XSD グロッサリ</a>
+        <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page-container">
+    <header class="lesson-header">
+      <div class="lesson-meta">
+        <span class="badge badge-module">コア 5 モジュール・全 15 レッスン</span>
+        <span class="badge badge-time">1 回 15〜25 分 / ブラウザ完結型</span>
+      </div>
+      <h1>為替デリバティブ Booking ライフサイクル &times; FpML 5.12 Confirmation View</h1>
+      <p class="lesson-subtitle">銀行フロントオフィスの FX デリバティブ約定から期中イベント・満期までを、公式 XSD（<code>fpml-main-5-12.xsd</code>）と実務マッピングの観点から体系的に学ぶカリキュラム目次</p>
+    </header>
+
+    <section aria-label="リファレンス一覧">
+      <h2>リファレンス資料</h2>
+      <div class="ref-grid">
+        <div class="ref-card">
+          <div><span class="badge badge-ref">Reference 01</span></div>
+          <h3><a href="../reference/glossary.html">用語・XSD グロッサリ</a></h3>
+          <p>FX / ISDA 業務語と FpML 5.12 要素・型・XSD 行番号の対照表（検索フィルタ付き）。</p>
+        </div>
+        <div class="ref-card">
+          <div><span class="badge badge-ref">Reference 02</span></div>
+          <h3><a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a></h3>
+          <p>各業務イベントとルートメッセージ・イベント要素・訂正取消パターンの対応一覧。</p>
+        </div>
+        <div class="ref-card">
+          <div><span class="tag-planned">L03 で新規作成予定</span></div>
+          <h3><span class="lesson-muted">FX 最小有効 XML テンプレート集</span></h3>
+          <p>主要 FX 商品・主要イベントの XSD 検証済み XML 骨格集（<code>fx-xml-patterns.html</code>）。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="module-block" aria-label="Module 1">
+      <h2>Module 1: FpML 5.12 Confirmation View の土台と Booking 構造</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>回</th>
+              <th>レッスン名</th>
+              <th>主な対象要素・実務論点</th>
+              <th>状態</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>L01</strong></td>
+              <td class="lesson-list-title"><a href="0001-confirmation-view-and-message-structure.html">Confirmation View の位置づけとメッセージ基本構造</a></td>
+              <td><code>requestConfirmation</code> / <code>executionNotification</code> / <code>executionAdvice</code>、ヘッダ構造、<code>isCorrection</code>・<code>correlationId</code>・<code>sequenceNumber</code></td>
+              <td><span class="tag-yes">公開済み</span></td>
+            </tr>
+            <tr>
+              <td><strong>L02</strong></td>
+              <td class="lesson-muted">取引主体・口座・識別子と Booking 構造</td>
+              <td><code>party</code> / <code>account</code> / <code>partyTradeIdentifier</code> / <code>partyTradeInformation</code>、Book・Desk・Trader・USI/UTI</td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+            <tr>
+              <td><strong>L03</strong></td>
+              <td class="lesson-muted">参照構造・日付慣行・決済情報</td>
+              <td><code>id</code> / <code>href</code> 参照、<code>BusinessDayAdjustments</code>、<code>settlementInformation</code>（SSI）、内部取引・B2B</td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="module-block" aria-label="Module 2">
+      <h2>Module 2: コア FX プロダクトの新規約定（Initiation）表現</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>回</th>
+              <th>レッスン名</th>
+              <th>主な対象要素・実務論点</th>
+              <th>状態</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>L04</strong></td>
+              <td class="lesson-muted">FX Spot / Forward と Split・Flexible Forward</td>
+              <td><code>fxSingleLeg</code>、<code>quotedCurrencyPair</code> / <code>quoteBasis</code>、Side Rate、<code>fxFlexibleForward</code></td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+            <tr>
+              <td><strong>L05</strong></td>
+              <td class="lesson-muted">NDF（Non-Deliverable Forward）と Disruption Fallback</td>
+              <td><code>nonDeliverableSettlement</code>（<code>FxCashSettlement</code>）、Fixing Date / Rate Source、<code>FxDisruption</code></td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+            <tr>
+              <td><strong>L06</strong></td>
+              <td class="lesson-muted">FX Swap と複数識別子管理</td>
+              <td><code>fxSwap</code>（<code>nearLeg</code> / <code>farLeg</code>）、1 取引 vs 2 本の <code>fxSingleLeg</code>、レグ別 USI/UTI 管理</td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+            <tr>
+              <td><strong>L07</strong></td>
+              <td class="lesson-muted">FX Option（Vanilla / Barrier / Digital・Touch）と Strategy / Package / Delta Hedge</td>
+              <td><code>fxOption</code> / <code>fxDigitalOption</code> / <code>features</code>、<code>strategy</code> / <code>tradePackage</code></td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="module-block" aria-label="Module 3">
+      <h2>Module 3: 汎用ポストトレード・ライフサイクルとメッセージ制御</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>回</th>
+              <th>レッスン名</th>
+              <th>主な対象要素・実務論点</th>
+              <th>状態</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>L08</strong></td>
+              <td class="lesson-muted">訂正・取消・バージョン管理の設計</td>
+              <td><code>isCorrection</code> / <code>*Retracted</code> / <code>withdrawal</code>、Correction vs Amendment vs Cancel &amp; Rebook</td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+            <tr>
+              <td><strong>L09</strong></td>
+              <td class="lesson-muted">条件変更（Amendment）と増額・部分／全額解約</td>
+              <td><code>amendment</code> / <code>increase</code> / <code>termination</code> / <code>sizeChange</code>、2 通貨元本の増減と解約フィー</td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+            <tr>
+              <td><strong>L10</strong></td>
+              <td class="lesson-muted">ノベーション（Novation）の表現</td>
+              <td><code>novation</code>（<code>oldTrade</code> / <code>newTrade</code> / <code>feeTrade</code>）、3-way / 4-way・Partial Novation・Give-up</td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+            <tr>
+              <td><strong>L11</strong></td>
+              <td class="lesson-muted">ブロック約定・アロケーションと参照情報更新</td>
+              <td><code>requestAllocation</code> / <code>allocations</code>、<code>requestTradeReferenceInformationUpdate</code></td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="module-block" aria-label="Module 4">
+      <h2>Module 4: FX 特有の期中・満期イベント</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>回</th>
+              <th>レッスン名</th>
+              <th>主な対象要素・実務論点</th>
+              <th>状態</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>L12</strong></td>
+              <td class="lesson-muted">NDF の Fixing・Observation / Reset と Disruption 対応</td>
+              <td><code>observation</code> / <code>reset</code>、レート確定によるキャッシュフロー確定、Disruption 時の延長処理</td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+            <tr>
+              <td><strong>L13</strong></td>
+              <td class="lesson-muted">オプションのバリア・タッチイベント</td>
+              <td><code>optionEvent</code>（<code>knockIn</code> / <code>knockOut</code> / <code>touch</code> / <code>noTouch</code>）、観測時刻・マーケットソース証跡</td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+            <tr>
+              <td><strong>L14</strong></td>
+              <td class="lesson-muted">オプション権利行使・失効と取引満期</td>
+              <td><code>optionExercise</code> / <code>optionExpiry</code> / <code>optionExpirationNotification</code> / <code>maturityNotification</code></td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="module-block" aria-label="Module 5">
+      <h2>Module 5: フロント Booking 実務統合と E2E 設計総括</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>回</th>
+              <th>レッスン名</th>
+              <th>主な対象要素・実務論点</th>
+              <th>状態</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>L15</strong></td>
+              <td class="lesson-muted">フロント Booking 設計パターン総括と E2E ライフサイクル設計演習</td>
+              <td>複数イベント連鎖の E2E メッセージ設計、XSD vs Schematron・ISDA 業務ルール・社内拡張の境界レビュー</td>
+              <td><span class="tag-planned">準備予定</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="callout callout-note" aria-label="将来の拡張枠">
+      <div class="callout-title">将来の拡張モジュール（コア 15 レッスン完了後に追加予定）</div>
+      <ul>
+        <li><strong>Module 6（拡張候補）</strong>: FX ストラクチャード商品のライフサイクル表現（TARF <code>fxTargetKnockoutForward</code>・Accrual <code>fxAccrualForward</code>）</li>
+        <li><strong>Module 7（拡張候補）</strong>: CCP 清算（Clearing / Compression / Declear）・CSA 契約・担保管理（Collateral Allocation）</li>
+      </ul>
+    </section>
+
+    <footer class="lesson-footer">
+      <div class="site-disclaimer">
+        <p><strong>免責事項 (Disclaimer)</strong>: 本ドキュメントは個人の学習・研究目的でAIエージェント（Google Gemini）を用いて生成された私的な資料であり、「現状有姿（AS IS）」で提供されます。作成者は記載内容の正確性・完全性・最新性を保証せず、金融取引・法務・投資等の専門的助言を提供するものではありません。本情報の利用により生じたいかなる損害についても、作成者は一切の責任を負いません。</p>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>

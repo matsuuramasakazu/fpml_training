@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FX ライフサイクル対応マトリクス | FpML 5.12 × FX Booking Reference</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+  <nav class="site-nav" aria-label="サイトナビゲーション">
+    <div class="site-nav-inner">
+      <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
+      <div class="site-nav-links">
+        <a href="../lessons/index.html">レッスン一覧</a>
+        <a href="../lessons/0001-confirmation-view-and-message-structure.html">L01 メッセージ基本構造</a>
+        <a href="glossary.html">用語・XSD グロッサリ</a>
+        <a href="lifecycle-matrix.html" class="active">ライフサイクル対応マトリクス</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page-container">
+    <header class="lesson-header">
+      <div class="lesson-meta">
+        <span class="badge badge-ref">Reference 02</span>
+        <span class="badge badge-time">最終更新: L01 時点（枠組み＋主要ルートメッセージ定義）</span>
+      </div>
+      <h1>FX デリバティブ ライフサイクル &times; FpML 5.12 メッセージ対応マトリクス</h1>
+      <p class="lesson-subtitle">フロント Booking で発生する各イベントに対し、どのルートメッセージ・イベント要素・取消メッセージを使うかを一覧する対応表</p>
+    </header>
+
+    <section>
+      <h2>1. 3大ルートメッセージの収容可能イベント早見表（L01 確定分）</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>イベントグループ（<code>fpml-business-events-5-12.xsd</code>）</th>
+              <th>主なイベント要素</th>
+              <th><code>requestConfirmation</code></th>
+              <th><code>executionNotification</code></th>
+              <th><code>executionAdvice</code></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>TradingEventsBase.model</code> (:1536)</td>
+              <td><code>trade</code>, <code>tradePackage</code>（任意で <code>originatingEvent</code>）</td>
+              <td><span class="tag-yes">可</span></td>
+              <td><span class="tag-yes">可</span></td>
+              <td><span class="tag-yes">可</span></td>
+            </tr>
+            <tr>
+              <td><code>PostTradeEventsBase.model</code> (:1491)</td>
+              <td><code>amendment</code></td>
+              <td><span class="tag-yes">可</span></td>
+              <td><span class="tag-yes">可</span>（単独指定）</td>
+              <td><span class="tag-yes">可</span></td>
+            </tr>
+            <tr>
+              <td><code>PostTradeEventsBase.model</code> (:1491)</td>
+              <td><code>increase</code>, <code>termination</code>, <code>novation</code>, <code>withdrawal</code>, <code>observation</code>, <code>reset</code></td>
+              <td><span class="tag-yes">可</span></td>
+              <td><span class="tag-no">不可</span></td>
+              <td><span class="tag-yes">可</span></td>
+            </tr>
+            <tr>
+              <td><code>ChangeEventsBase.model</code> (:1436)</td>
+              <td><code>change</code></td>
+              <td><span class="tag-no">不可</span></td>
+              <td><span class="tag-no">不可</span></td>
+              <td><span class="tag-yes">可</span></td>
+            </tr>
+            <tr>
+              <td><code>OptionsEventsBase.model</code> (:1469)</td>
+              <td><code>optionExercise</code></td>
+              <td><span class="tag-yes">可</span>（単独指定）</td>
+              <td><span class="tag-yes">可</span></td>
+              <td><span class="tag-yes">可</span></td>
+            </tr>
+            <tr>
+              <td><code>OptionsEventsBase.model</code> (:1469)</td>
+              <td><code>optionExpiry</code>, <code>optionEvent</code>（Knock-In / Knock-Out / Touch / NoTouch）</td>
+              <td><span class="tag-no">不可</span></td>
+              <td><span class="tag-yes">可</span></td>
+              <td><span class="tag-yes">可</span></td>
+            </tr>
+            <tr>
+              <td>付属要素（決済詳細・評価・商品分類）</td>
+              <td><code>productType</code> / <code>quote</code> / <code>paymentDetails</code></td>
+              <td><span class="tag-no">なし</span></td>
+              <td><code>quote</code> のみ可</td>
+              <td><span class="tag-yes">すべて可</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. FX ライフサイクルイベント別マップ（全 15 レッスン連動枠組み）</h2>
+      <p>各イベントの詳細な構造・XML パターン・実務設計上の論点は、該当レッスンの進行に合わせて順次追記します。</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ライフサイクル段階</th>
+              <th>業務イベント</th>
+              <th>主たるルートメッセージ候補</th>
+              <th>対象イベント要素 / 型</th>
+              <th>訂正・取消パターン</th>
+              <th>詳細レッスン</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>約定（Initiation）</td>
+              <td>新規約定（Spot / Fwd / NDF / Swap / Option / Strategy）</td>
+              <td><code>requestConfirmation</code> / <code>executionNotification</code> / <code>executionAdvice</code></td>
+              <td><code>trade</code> / <code>tradePackage</code></td>
+              <td><code>isCorrection=true</code> / <code>*Retracted</code></td>
+              <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a>・L04〜L07</td>
+            </tr>
+            <tr>
+              <td>訂正・取消</td>
+              <td>誤記訂正（Correction） / メッセージ撤回（Retract） / 取消（Withdrawal）</td>
+              <td>元メッセージ（<code>isCorrection=true</code>） / <code>*Retracted</code> / <code>requestConfirmation</code></td>
+              <td><code>isCorrection</code> / <code>withdrawal</code></td>
+              <td><span class="tag-planned">L08 で詳述</span></td>
+              <td>L08</td>
+            </tr>
+            <tr>
+              <td>期中変更</td>
+              <td>条件変更（Amendment）・増額（Increase）・部分／全額解約（Termination）</td>
+              <td><code>requestConfirmation</code> / <code>executionAdvice</code></td>
+              <td><code>amendment</code> / <code>increase</code> / <code>termination</code></td>
+              <td><span class="tag-planned">L09 で詳述</span></td>
+              <td>L09</td>
+            </tr>
+            <tr>
+              <td>権利移転</td>
+              <td>ノベーション（3-way / 4-way / Partial Novation / Give-up）</td>
+              <td><code>requestConfirmation</code> / <code>executionAdvice</code> / <code>requestConsent</code></td>
+              <td><code>novation</code> (<code>TradeNovationContent</code>)</td>
+              <td><span class="tag-planned">L10 で詳述</span></td>
+              <td>L10</td>
+            </tr>
+            <tr>
+              <td>配分・属性更新</td>
+              <td>ブロック配分（Allocation）・非経済属性更新（Book / ID 更新等）</td>
+              <td><code>requestAllocation</code> / <code>requestTradeReferenceInformationUpdate</code></td>
+              <td><code>allocations</code> / <code>tradeReferenceInformation</code></td>
+              <td><span class="tag-planned">L11 で詳述</span></td>
+              <td>L11</td>
+            </tr>
+            <tr>
+              <td>FX 固有期中イベント</td>
+              <td>NDF Fixing・Observation / Reset・Market Disruption 対応</td>
+              <td><code>requestConfirmation</code> / <code>executionAdvice</code></td>
+              <td><code>observation</code> / <code>reset</code></td>
+              <td><span class="tag-planned">L12 で詳述</span></td>
+              <td>L12</td>
+            </tr>
+            <tr>
+              <td>FX 固有期中イベント</td>
+              <td>オプション バリア・タッチイベント（KI / KO / Touch / NoTouch）</td>
+              <td><code>executionNotification</code> / <code>executionAdvice</code></td>
+              <td><code>optionEvent</code> (<code>OptionEvent</code>)</td>
+              <td><span class="tag-planned">L13 で詳述</span></td>
+              <td>L13</td>
+            </tr>
+            <tr>
+              <td>行使・失効・満期</td>
+              <td>オプション権利行使 / 不行使 / 失効・取引満期</td>
+              <td><code>requestExecution</code> / <code>executionNotification</code> / <code>optionExpirationNotification</code> / <code>maturityNotification</code></td>
+              <td><code>optionExercise</code> / <code>optionExpiry</code> / <code>tradeMaturity</code></td>
+              <td><span class="tag-planned">L14 で詳述</span></td>
+              <td>L14</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="lesson-footer">
+      <div class="lesson-pager">
+        <a href="../lessons/0001-confirmation-view-and-message-structure.html">&larr; L01 メッセージ基本構造へ戻る</a>
+        <a href="glossary.html">用語・XSD グロッサリを見る &rarr;</a>
+      </div>
+      <div class="site-disclaimer">
+        <p><strong>免責事項 (Disclaimer)</strong>: 本ドキュメントは個人の学習・研究目的でAIエージェント（Google Gemini）を用いて生成された私的な資料であり、「現状有姿（AS IS）」で提供されます。作成者は記載内容の正確性・完全性・最新性を保証せず、金融取引・法務・投資等の専門的助言を提供するものではありません。本情報の利用により生じたいかなる損害についても、作成者は一切の責任を負いません。</p>
+      </div>
+    </footer>
+  </main>
+
+  <script src="../assets/quiz.js"></script>
+</body>
+</html>
