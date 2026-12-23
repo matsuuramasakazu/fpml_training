@@ -12,7 +12,7 @@
       <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
       <div class="site-nav-links">
         <a href="../lessons/index.html">レッスン一覧</a>
-        <a href="../lessons/0003-references-dates-and-settlement.html">最新: L03</a>
+        <a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">最新: L04</a>
         <a href="glossary.html">用語・XSD グロッサリ</a>
         <a href="lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
         <a href="fx-xml-patterns.html" class="active">FX XML テンプレート集</a>
@@ -24,7 +24,7 @@
     <header class="lesson-header">
       <div class="lesson-meta">
         <span class="badge badge-ref">Reference 03</span>
-        <span class="badge badge-time">最終更新: L03 時点（共通ヘッダ・Booking・SSI・B2B 骨格）</span>
+        <span class="badge badge-time">最終更新: L04 時点（共通骨格＋FX Spot/Forward・Cross・Split・Flexible Forward）</span>
       </div>
       <h1>FX 最小有効 XML テンプレート集（<code>fpml-main-5-12.xsd</code> 検証済み）</h1>
       <p class="lesson-subtitle">FpML 5.12 Confirmation View における主要メッセージ骨格・FX 商品・ライフサイクルイベントの最小有効テンプレート集。掲載する完全 XML はすべて公式 XSD で検証済み</p>
@@ -74,10 +74,28 @@
               <td><span class="tag-yes">公開済み（L03）</span></td>
             </tr>
             <tr>
-              <td><strong>P06〜P10</strong></td>
-              <td><span class="lesson-muted">コア FX プロダクト別テンプレート（Spot・Cross・Split・Flexible・NDF・FX Swap・Option・Strategy）</span></td>
-              <td><code>fxSingleLeg</code> / <code>fxFlexibleForward</code> / <code>nonDeliverableSettlement</code> / <code>fxSwap</code> / <code>fxOption</code></td>
-              <td><span class="tag-planned">L04〜L07 で追記予定</span></td>
+              <td><strong>P06</strong></td>
+              <td><a href="#p06-fx-forward-cross">FX Forward（Cross Side Rates・Forward Points・Tenor 付き）</a></td>
+              <td><code>fxSingleLeg</code> / <code>productType</code> / <code>dealtCurrency</code> / <code>pointValue</code> / <code>crossRate</code></td>
+              <td><span class="tag-yes">公開済み（L04）</span></td>
+            </tr>
+            <tr>
+              <td><strong>P07</strong></td>
+              <td><a href="#p07-fx-split-value-date">FX Forward（Split Value Date ＋ Split Settlement）</a></td>
+              <td><code>fxSingleLeg</code> / <code>currency1ValueDate</code> / <code>currency2ValueDate</code> / <code>splitSettlement</code></td>
+              <td><span class="tag-yes">公開済み（L04）</span></td>
+            </tr>
+            <tr>
+              <td><strong>P08</strong></td>
+              <td><a href="#p08-fx-flexible-forward">FX Flexible Forward（Window Forward）</a></td>
+              <td><code>fxFlexibleForward</code> / <code>putCurrency</code> / <code>callCurrency</code> / <code>executionPeriodDates</code> / <code>forwardRate</code></td>
+              <td><span class="tag-yes">公開済み（L04）</span></td>
+            </tr>
+            <tr>
+              <td><strong>P09〜P10</strong></td>
+              <td><span class="lesson-muted">その他コア FX プロダクト（NDF・Disruption・FX Swap・FX Option・Strategy / Package）</span></td>
+              <td><code>nonDeliverableSettlement</code> / <code>fxSwap</code> / <code>fxOption</code> / <code>fxDigitalOption</code> / <code>strategy</code></td>
+              <td><span class="tag-planned">L05〜L07 で追記予定</span></td>
             </tr>
             <tr>
               <td><strong>P11〜P16</strong></td>
@@ -490,9 +508,220 @@
       </div>
     </section>
 
+    <section id="p06-fx-forward-cross">
+      <h2>P06: FX Forward（Cross Side Rates・Forward Points・Tenor 付き）</h2>
+      <p>
+        EUR/JPY 3M Forward を対 USD の 2 本の <code>crossRate</code>（Side Rates）、<code>spotRate</code>・<code>forwardPoints</code>（レート単位小数）・<code>pointValue</code>、および <code>dealtCurrency</code>・<code>tenorPeriod</code> とともに社内配信する最小有効テンプレートです（解説は <a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">L04 第1〜2節</a> を参照）。
+      </p>
+      <div class="code-block">
+        <div class="code-header">
+          <span>P06: EUR/JPY 3M Forward with Cross Side Rates（executionAdvice）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdvice</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-20261223-P06<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>MID-BACK-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-23T10:10:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>FX-XCCY-P06<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>FWD-EURJPY-P06<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-23<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+      <span class="xml-tag">&lt;primaryAssetClass&gt;</span>ForeignExchange<span class="xml-tag">&lt;/primaryAssetClass&gt;</span>
+      <span class="xml-tag">&lt;productType&gt;</span>ForeignExchange:Forward<span class="xml-tag">&lt;/productType&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>EUR<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>1612992000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+      <span class="xml-tag">&lt;dealtCurrency&gt;</span>ExchangedCurrency1<span class="xml-tag">&lt;/dealtCurrency&gt;</span>
+      <span class="xml-tag">&lt;tenorPeriod&gt;</span><span class="xml-tag">&lt;periodMultiplier&gt;</span>3<span class="xml-tag">&lt;/periodMultiplier&gt;</span><span class="xml-tag">&lt;period&gt;</span>M<span class="xml-tag">&lt;/period&gt;</span><span class="xml-tag">&lt;/tenorPeriod&gt;</span>
+      <span class="xml-tag">&lt;valueDate&gt;</span>2027-03-25<span class="xml-tag">&lt;/valueDate&gt;</span>
+      <span class="xml-tag">&lt;exchangeRate&gt;</span>
+        <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;currency1&gt;</span>EUR<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+        <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+        <span class="xml-tag">&lt;rate&gt;</span>161.2992<span class="xml-tag">&lt;/rate&gt;</span>
+        <span class="xml-tag">&lt;spotRate&gt;</span>162.00<span class="xml-tag">&lt;/spotRate&gt;</span>
+        <span class="xml-tag">&lt;forwardPoints&gt;</span>-0.7008<span class="xml-tag">&lt;/forwardPoints&gt;</span>
+        <span class="xml-tag">&lt;pointValue&gt;</span>0.01<span class="xml-tag">&lt;/pointValue&gt;</span>
+        <span class="xml-tag">&lt;crossRate&gt;</span>
+          <span class="xml-tag">&lt;currency1&gt;</span>EUR<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>USD<span class="xml-tag">&lt;/currency2&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+          <span class="xml-tag">&lt;rate&gt;</span>1.0840<span class="xml-tag">&lt;/rate&gt;</span><span class="xml-tag">&lt;spotRate&gt;</span>1.0800<span class="xml-tag">&lt;/spotRate&gt;</span><span class="xml-tag">&lt;forwardPoints&gt;</span>0.0040<span class="xml-tag">&lt;/forwardPoints&gt;</span>
+        <span class="xml-tag">&lt;/crossRate&gt;</span>
+        <span class="xml-tag">&lt;crossRate&gt;</span>
+          <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+          <span class="xml-tag">&lt;rate&gt;</span>148.80<span class="xml-tag">&lt;/rate&gt;</span><span class="xml-tag">&lt;spotRate&gt;</span>150.00<span class="xml-tag">&lt;/spotRate&gt;</span><span class="xml-tag">&lt;forwardPoints&gt;</span>-1.20<span class="xml-tag">&lt;/forwardPoints&gt;</span>
+        <span class="xml-tag">&lt;/crossRate&gt;</span>
+      <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+    <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>BFM8T61CT2L1QCEMIK50<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/executionAdvice&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section id="p07-fx-split-value-date">
+      <h2>P07: FX Forward（Split Value Date ＋ Split Settlement）</h2>
+      <p>
+        通貨別に異なる受渡日（<code>currency1ValueDate</code> / <code>currency2ValueDate</code>）と、複数口座への分割送金（<code>splitSettlement</code>）を併用した <code>requestConfirmation</code> テンプレートです（解説は <a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">L04 第3節</a> を参照）。
+      </p>
+      <div class="code-block">
+        <div class="code-header">
+          <span>P07: Split Value Date ＋ Split Settlement（requestConfirmation）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-20261223-P07<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-23T11:00:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>FX-SPLIT-P07<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>FWD-SPLIT-P07<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-23<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;settlementInformation&gt;</span>
+          <span class="xml-tag">&lt;settlementInstruction&gt;</span>
+            <span class="xml-tag">&lt;settlementMethod&gt;</span>SWIFT<span class="xml-tag">&lt;/settlementMethod&gt;</span>
+            <span class="xml-tag">&lt;beneficiary&gt;</span><span class="xml-tag">&lt;routingIds&gt;</span><span class="xml-tag">&lt;routingId</span> <span class="xml-attr">routingIdCodeScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/routingId&gt;</span><span class="xml-tag">&lt;/routingIds&gt;</span><span class="xml-tag">&lt;/beneficiary&gt;</span>
+            <span class="xml-tag">&lt;splitSettlement&gt;</span>
+              <span class="xml-tag">&lt;splitSettlementAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>4000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/splitSettlementAmount&gt;</span>
+              <span class="xml-tag">&lt;beneficiaryBank&gt;</span><span class="xml-tag">&lt;routingIds&gt;</span><span class="xml-tag">&lt;routingId</span> <span class="xml-attr">routingIdCodeScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/routingId&gt;</span><span class="xml-tag">&lt;/routingIds&gt;</span><span class="xml-tag">&lt;/beneficiaryBank&gt;</span>
+              <span class="xml-tag">&lt;beneficiary&gt;</span><span class="xml-tag">&lt;routingIds&gt;</span><span class="xml-tag">&lt;routingId</span> <span class="xml-attr">routingIdCodeScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/routingId&gt;</span><span class="xml-tag">&lt;/routingIds&gt;</span><span class="xml-tag">&lt;/beneficiary&gt;</span>
+            <span class="xml-tag">&lt;/splitSettlement&gt;</span>
+            <span class="xml-tag">&lt;splitSettlement&gt;</span>
+              <span class="xml-tag">&lt;splitSettlementAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>6000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/splitSettlementAmount&gt;</span>
+              <span class="xml-tag">&lt;beneficiaryBank&gt;</span><span class="xml-tag">&lt;routingIds&gt;</span><span class="xml-tag">&lt;routingId</span> <span class="xml-attr">routingIdCodeScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS4C<span class="xml-tag">&lt;/routingId&gt;</span><span class="xml-tag">&lt;/routingIds&gt;</span><span class="xml-tag">&lt;/beneficiaryBank&gt;</span>
+              <span class="xml-tag">&lt;beneficiary&gt;</span><span class="xml-tag">&lt;routingIds&gt;</span><span class="xml-tag">&lt;routingId</span> <span class="xml-attr">routingIdCodeScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/routingId&gt;</span><span class="xml-tag">&lt;/routingIds&gt;</span><span class="xml-tag">&lt;/beneficiary&gt;</span>
+            <span class="xml-tag">&lt;/splitSettlement&gt;</span>
+          <span class="xml-tag">&lt;/settlementInstruction&gt;</span>
+        <span class="xml-tag">&lt;/settlementInformation&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>1528500000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;settlementInformation&gt;</span><span class="xml-tag">&lt;standardSettlementStyle&gt;</span>Standard<span class="xml-tag">&lt;/standardSettlementStyle&gt;</span><span class="xml-tag">&lt;/settlementInformation&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+      <span class="xml-tag">&lt;currency1ValueDate&gt;</span>2027-01-05<span class="xml-tag">&lt;/currency1ValueDate&gt;</span>
+      <span class="xml-tag">&lt;currency2ValueDate&gt;</span>2027-01-06<span class="xml-tag">&lt;/currency2ValueDate&gt;</span>
+      <span class="xml-tag">&lt;exchangeRate&gt;</span>
+        <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+        <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+        <span class="xml-tag">&lt;rate&gt;</span>152.85<span class="xml-tag">&lt;/rate&gt;</span><span class="xml-tag">&lt;spotRate&gt;</span>153.00<span class="xml-tag">&lt;/spotRate&gt;</span><span class="xml-tag">&lt;forwardPoints&gt;</span>-0.15<span class="xml-tag">&lt;/forwardPoints&gt;</span><span class="xml-tag">&lt;pointValue&gt;</span>0.01<span class="xml-tag">&lt;/pointValue&gt;</span>
+      <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+    <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>BFM8T61CT2L1QCEMIK50<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section id="p08-fx-flexible-forward">
+      <h2>P08: FX Flexible Forward（Window Forward）</h2>
+      <p>
+        実行ウィンドウ期間（<code>executionPeriodDates</code>、<code>id</code> 属性必須）内で複数回の分割実行を認める Window Forward の <code>requestConfirmation</code> テンプレートです（解説は <a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">L04 第4節</a> を参照）。
+      </p>
+      <div class="code-block">
+        <div class="code-header">
+          <span>P08: fxFlexibleForward（requestConfirmation）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-20261223-P08<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>529900DTJ5A7S5UCBB52<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-23T11:30:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>FX-FFWD-P08<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>FFWD-P08<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-23<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxFlexibleForward&gt;</span>
+      <span class="xml-tag">&lt;buyerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"clientCorp"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;sellerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;putCurrency&gt;</span>USD<span class="xml-tag">&lt;/putCurrency&gt;</span>
+      <span class="xml-tag">&lt;callCurrency&gt;</span>EUR<span class="xml-tag">&lt;/callCurrency&gt;</span>
+      <span class="xml-tag">&lt;notionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>EUR<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/notionalAmount&gt;</span>
+      <span class="xml-tag">&lt;minimumExecutionAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>EUR<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>500000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/minimumExecutionAmount&gt;</span>
+      <span class="xml-tag">&lt;settlementAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10850000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/settlementAmount&gt;</span>
+      <span class="xml-tag">&lt;executionPeriodDates</span> <span class="xml-attr">id</span>=<span class="xml-val">"windowPeriodP08"</span><span class="xml-tag">&gt;</span>
+        <span class="xml-tag">&lt;startDate&gt;</span>2027-01-04<span class="xml-tag">&lt;/startDate&gt;</span>
+        <span class="xml-tag">&lt;expiryDate&gt;</span>2027-03-31<span class="xml-tag">&lt;/expiryDate&gt;</span>
+        <span class="xml-tag">&lt;businessCenters&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>EUTA<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>USNY<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/businessCenters&gt;</span>
+      <span class="xml-tag">&lt;/executionPeriodDates&gt;</span>
+      <span class="xml-tag">&lt;earliestExecutionTime&gt;</span><span class="xml-tag">&lt;hourMinuteTime&gt;</span>09:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>JPTO<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/earliestExecutionTime&gt;</span>
+      <span class="xml-tag">&lt;latestExecutionTime&gt;</span><span class="xml-tag">&lt;hourMinuteTime&gt;</span>15:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>JPTO<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/latestExecutionTime&gt;</span>
+      <span class="xml-tag">&lt;settlementDateOffset&gt;</span>
+        <span class="xml-tag">&lt;periodMultiplier&gt;</span>2<span class="xml-tag">&lt;/periodMultiplier&gt;</span><span class="xml-tag">&lt;period&gt;</span>D<span class="xml-tag">&lt;/period&gt;</span><span class="xml-tag">&lt;dayType&gt;</span>Business<span class="xml-tag">&lt;/dayType&gt;</span>
+        <span class="xml-tag">&lt;businessDayConvention&gt;</span>NONE<span class="xml-tag">&lt;/businessDayConvention&gt;</span>
+        <span class="xml-tag">&lt;businessCenters&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>EUTA<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>USNY<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/businessCenters&gt;</span>
+        <span class="xml-tag">&lt;dateRelativeTo</span> <span class="xml-attr">href</span>=<span class="xml-val">"windowPeriodP08"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;/settlementDateOffset&gt;</span>
+      <span class="xml-tag">&lt;finalSettlementDate&gt;</span>2027-04-02<span class="xml-tag">&lt;/finalSettlementDate&gt;</span>
+      <span class="xml-tag">&lt;forwardRate&gt;</span>
+        <span class="xml-tag">&lt;currency1&gt;</span>EUR<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>USD<span class="xml-tag">&lt;/currency2&gt;</span>
+        <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+        <span class="xml-tag">&lt;rate&gt;</span>1.0850<span class="xml-tag">&lt;/rate&gt;</span><span class="xml-tag">&lt;spotRate&gt;</span>1.0800<span class="xml-tag">&lt;/spotRate&gt;</span>
+      <span class="xml-tag">&lt;/forwardRate&gt;</span>
+    <span class="xml-tag">&lt;/fxFlexibleForward&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"clientCorp"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>529900DTJ5A7S5UCBB52<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+    </section>
+
     <footer class="lesson-footer">
       <div class="lesson-pager">
-        <a href="../lessons/0003-references-dates-and-settlement.html">&larr; L03 参照構造・日付慣行・決済情報へ戻る</a>
+        <a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">&larr; L04 FX Spot / Forward と Split・Flexible Forward へ戻る</a>
         <a href="glossary.html">用語・XSD グロッサリを見る &rarr;</a>
       </div>
       <div class="site-disclaimer">

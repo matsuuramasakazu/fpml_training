@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 04: FX Spot / Forward と Split・Flexible Forward | FpML 5.12 × FX Booking</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+  <nav class="site-nav" aria-label="サイトナビゲーション">
+    <div class="site-nav-inner">
+      <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
+      <div class="site-nav-links">
+        <a href="index.html">レッスン一覧</a>
+        <a href="0001-confirmation-view-and-message-structure.html">L01</a>
+        <a href="0002-parties-accounts-identifiers-and-booking.html">L02</a>
+        <a href="0003-references-dates-and-settlement.html">L03</a>
+        <a href="0004-fx-spot-forward-split-and-flexible-forward.html" class="active">L04 FX Spot / Forward・Flexible Forward</a>
+        <a href="../reference/glossary.html">用語・XSD グロッサリ</a>
+        <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
+        <a href="../reference/fx-xml-patterns.html">FX XML テンプレート集</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page-container">
+    <header class="lesson-header">
+      <div class="lesson-meta">
+        <span class="badge badge-module">Module 2: コア FX プロダクトの新規約定（Initiation）表現</span>
+        <span class="badge badge-time">目安時間: 20〜25分</span>
+      </div>
+      <h1>Lesson 04: FX Spot / Forward と Split・Flexible Forward</h1>
+      <p class="lesson-subtitle"><code>fxSingleLeg</code> の 2 通貨交換構造・レート表現（<code>quotedCurrencyPair</code> / <code>quoteBasis</code>・<code>forwardPoints</code>・<code>crossRate</code>）・Spot / Forward 判定、2 種類の Split（Split Value Date と Split Settlement）、および <code>fxFlexibleForward</code> の設計と Booking 単位を整理する</p>
+    </header>
+
+    <section class="objectives-box" aria-label="到達目標">
+      <h2>このレッスンの到達目標</h2>
+      <ul>
+        <li><code>fxSingleLeg</code>（<code>FxSingleLeg</code> / <code>FxCoreDetails.model</code>）の必須・任意要素の順序、<code>dealtCurrency</code>・<code>FxTenor.model</code> の役割、および XSD 上は同一要素である Spot と Forward を実務上どう識別するかを設計できる。</li>
+        <li><code>ExchangeRate</code> の構造（<code>quotedCurrencyPair</code> / <code>quoteBasis</code>、<code>spotRate</code> &rarr; <code>forwardPoints</code> &rarr; <code>pointValue</code> の入れ子制約、および <code>crossRate</code>）を理解し、クロスカレンシー取引の Side Rate 管理とレート整合性チェックを設計できる。</li>
+        <li>Split Value Date（<code>currency1ValueDate</code> / <code>currency2ValueDate</code>）と Split Settlement（<code>splitSettlement</code>）の違いを整理し、Window Forward（<code>fxFlexibleForward</code>）のモデル構造と Booking 単位（親枠＋子実行取引）を設計できる。</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>1. <code>fxSingleLeg</code> の構造と Spot / Forward 判定</h2>
+      <p>
+        Module 1 で整えたメッセージ外枠（ヘッダ・当事者・口座・日付・SSI）の内側に入る最初のコア FX プロダクトが、FX Spot と FX Forward（アウトライト）の双方を担う <code>fxSingleLeg</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:1470</span>、型 <code>FxSingleLeg</code> <span class="xsd-ref">:1037</span>）です。<code>FxSingleLeg</code> は抽象基底型 <code>Product</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:3234</span>）を継承し、本文として <code>FxCoreDetails.model</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:1546</span>）をそのまま組み込みます。
+      </p>
+
+      <div class="diagram-box" role="img" aria-label="fxSingleLeg（FxSingleLeg / FxCoreDetails.model）の要素構成と出現順">
+        <svg viewBox="0 0 860 305" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:840px;margin:0 auto;">
+          <rect x="12" y="10" width="836" height="285" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.3"/>
+          <text x="26" y="33" font-size="12.5" font-weight="700" font-family="monospace" fill="#0f172a">&lt;fxSingleLeg&gt; : FxSingleLeg (extends Product) — xsd:sequence 出現順</text>
+
+          <!-- Product.model -->
+          <rect x="26" y="46" width="808" height="36" rx="5" fill="#f1f5f9" stroke="#cbd5e1" stroke-dasharray="4 2"/>
+          <text x="38" y="68" font-size="11" font-family="monospace" fill="#475569">0. Product.model (任意, fpml-shared:4695): primaryAssetClass / secondaryAssetClass / productType / productId</text>
+
+          <!-- Row 1: exchangedCurrency1 & 2 -->
+          <rect x="26" y="92" width="394" height="44" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+          <text x="38" y="111" font-size="11.5" font-weight="700" font-family="monospace" fill="#1e3a8a">1. &lt;exchangedCurrency1&gt; [必須, Payment]</text>
+          <text x="38" y="127" font-size="10.2" fill="#1e40af">payer / receiver (+ AccountRef) / paymentAmount / SSI</text>
+
+          <rect x="440" y="92" width="394" height="44" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+          <text x="452" y="111" font-size="11.5" font-weight="700" font-family="monospace" fill="#1e3a8a">2. &lt;exchangedCurrency2&gt; [必須, Payment]</text>
+          <text x="452" y="127" font-size="10.2" fill="#1e40af">payer / receiver (+ AccountRef) / paymentAmount / SSI</text>
+
+          <!-- Row 2: dealtCurrency & FxTenor.model -->
+          <rect x="26" y="146" width="394" height="38" rx="5" fill="#ffffff" stroke="#94a3b8"/>
+          <text x="38" y="164" font-size="11" font-family="monospace" fill="#0f172a">3. &lt;dealtCurrency&gt; [任意, 0..1]</text>
+          <text x="38" y="178" font-size="10" fill="#475569">ExchangedCurrency1 | ExchangedCurrency2</text>
+
+          <rect x="440" y="146" width="394" height="38" rx="5" fill="#ffffff" stroke="#94a3b8"/>
+          <text x="452" y="164" font-size="11" font-family="monospace" fill="#0f172a">4. FxTenor.model [任意, xsd:choice]</text>
+          <text x="452" y="178" font-size="10" fill="#475569">&lt;tenorName&gt; (Spot/Today等) | &lt;tenorPeriod&gt; (1M/3M等)</text>
+
+          <!-- Row 3: Value Date choice -->
+          <rect x="26" y="194" width="808" height="44" rx="5" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.5"/>
+          <text x="38" y="213" font-size="11.5" font-weight="700" font-family="monospace" fill="#115e59">5. 受渡日 [必須, xsd:choice]</text>
+          <text x="242" y="213" font-size="11" font-family="monospace" fill="#0f766e">&lt;valueDate&gt; (単一受渡日)</text>
+          <text x="430" y="213" font-size="11" font-weight="700" fill="#0f766e">OR</text>
+          <text x="462" y="213" font-size="11" font-family="monospace" fill="#0f766e">&lt;currency1ValueDate&gt; + &lt;currency2ValueDate&gt; (Split)</text>
+          <text x="38" y="229" font-size="10" fill="#115e59">いずれも単純な xsd:date（約定時に確定した営業日）。片方だけの指定や valueDate との併用は XSD 違反。</text>
+
+          <!-- Row 4: exchangeRate & NDF/Disruption -->
+          <rect x="26" y="248" width="440" height="36" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+          <text x="38" y="270" font-size="11.5" font-weight="700" font-family="monospace" fill="#1e3a8a">6. &lt;exchangeRate&gt; [必須, ExchangeRate]</text>
+
+          <rect x="480" y="248" width="354" height="36" rx="5" fill="#fffbeb" stroke="#d97706" stroke-dasharray="4 2"/>
+          <text x="492" y="270" font-size="10.8" font-family="monospace" fill="#92400e">7. nonDeliverableSettlement / 8. disruption (L05)</text>
+        </svg>
+        <div class="diagram-caption">図1: <code>FxSingleLeg</code>（<code>FxCoreDetails.model</code>）の要素構成と厳密な出現順</div>
+      </div>
+
+      <h3>1.1 <code>dealtCurrency</code> と <code>FxTenor.model</code> の実務上の役割</h3>
+      <ul>
+        <li><strong><code>dealtCurrency</code>（<code>DealtCurrencyEnum</code>、<span class="xsd-ref">fpml-enum-5-12.xsd:719</span>）</strong>: 列挙値は <code>ExchangedCurrency1</code> または <code>ExchangedCurrency2</code> です。通貨コード（例：<code>USD</code>）ではなく、2 つのキャッシュフロー要素のどちらの金額を約定基準（Dealt / Fixed Amount）としたかを指します。対価側（Counter Amount）の端数丸めや、期中変更・部分解約時の元本指定の基準をシステム間で一致させるために、社内 Booking 配信では明示しておくと扱いやすくなります（公式サンプル <code>fx-ex29-fx-swap-with-multiple-identifiers.xml</code> で使用）。</li>
+        <li><strong><code>FxTenor.model</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:1627</span>）</strong>: <code>tenorName</code>（<code>FxTenorPeriodEnum</code>、<span class="xsd-ref">fpml-enum-5-12.xsd:2126</span>：<code>Today</code> / <code>Tomorrow</code> / <code>TomorrowNext</code> / <code>Spot</code> / <code>SpotNext</code> / <code>Broken</code>）と、<code>tenorPeriod</code>（<code>Period</code>：<code>periodMultiplier</code> + <code>period</code>、例 <code>3M</code>・<code>1Y</code>）の <code>xsd:choice</code> です。</li>
+      </ul>
+
+      <h3>1.2 Spot と Forward をどう判定するか</h3>
+      <p>
+        FpML 5.12 には <code>fxSpot</code> や <code>fxForward</code> といった個別要素はなく、<strong>Spot も Forward も同じ <code>fxSingleLeg</code> を用います</strong>（公式サンプル <code>fx-ex01-fx-spot.xml</code> と <code>fx-ex03-fx-fwd.xml</code> を比較すると、ルートも商品要素も同じです）。そのため、下流の Booking・リスク・会計・規制報告システムが Spot と Forward を識別するには、以下の 4 つの手がかりを組み合わせて設計します。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>判定の手がかり</th>
+              <th>Spot での典型値</th>
+              <th>Forward での典型値</th>
+              <th>設計上の留意点</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. <code>productType</code></strong><br>(<code>Product.model</code>, 任意)</td>
+              <td><code>ForeignExchange:Spot</code>（または自社スキーム値）</td>
+              <td><code>ForeignExchange:Forward</code></td>
+              <td><code>fxSingleLeg</code> 先頭（<code>exchangedCurrency1</code> の前）に配置可能。社内 <code>executionAdvice</code> での明示分類に適する。</td>
+            </tr>
+            <tr>
+              <td><strong>2. <code>FxTenor.model</code></strong><br>(<code>tenorName</code> / <code>tenorPeriod</code>)</td>
+              <td><code>tenorName</code> = <code>Spot</code>（または <code>Today</code> / <code>Tomorrow</code>）</td>
+              <td><code>tenorPeriod</code> = <code>1M</code>・<code>3M</code> 等、端数日は <code>tenorName</code> = <code>Broken</code></td>
+              <td>任意要素のため対外メッセージでは省略され得る。社内配信での標準付与を規約化すると分類が安定する。</td>
+            </tr>
+            <tr>
+              <td><strong>3. <code>exchangeRate</code> の内訳</strong><br>(<code>spotRate</code> / <code>forwardPoints</code>)</td>
+              <td><code>rate</code> のみ（<code>spotRate</code> / <code>forwardPoints</code> なし）</td>
+              <td><code>rate</code> に加え <code>spotRate</code> と <code>forwardPoints</code> を記載（<code>fx-ex03</code>）</td>
+              <td>Forward でも All-in <code>rate</code> のみ記載して <code>spotRate</code>・<code>forwardPoints</code> を省略することは XSD 上有効（例：<code>fx-ex06</code>）。</td>
+            </tr>
+            <tr>
+              <td><strong>4. <code>tradeDate</code> と <code>valueDate</code> の営業日差</strong></td>
+              <td>通貨ペアの標準スポット日以内（通常 T+2、USD/CAD 等は T+1）</td>
+              <td>標準スポット日より後（T+3 以降等）</td>
+              <td>規制報告（Dodd-Frank / EMIR 等）や勘定区分では、タグ名ではなく通貨ペアのスポット決済慣行とカレンダーによる営業日差判定が最終基準となる。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout-warning">
+        <div class="callout-title">XSD 検証は通過するが FpML 業務ルールに反する <code>fxSingleLeg</code> の代表パターン</div>
+        <ul>
+          <li><strong>支払・受取方向の同一化</strong>（違反例：<code>invalid-fx-18-01.xml</code>）: <code>exchangedCurrency1</code> と <code>exchangedCurrency2</code> の <code>payerPartyReference</code> が同じ当事者（かつ <code>receiverPartyReference</code> も同じ）であっても XSD は通過します。通常の 2 通貨交換では <code>exchangedCurrency1</code> と <code>exchangedCurrency2</code> の支払・受取は互いに逆方向である必要があります。</li>
+          <li><strong>同一通貨の交換</strong>（違反例：<code>invalid-fx-19-01.xml</code>・<code>invalid-fx-27-01.xml</code>）: <code>exchangedCurrency1</code> と <code>exchangedCurrency2</code>、あるいは <code>quotedCurrencyPair</code> の <code>currency1</code> と <code>currency2</code> が同一通貨コードであっても XSD は通過するため、業務ルール（<code>fx-19</code>・<code>fx-27</code>）で検知します。</li>
+          <li><strong><code>valueDate</code> と <code>tradeDate</code> の前後関係</strong>（違反例：<code>invalid-fx-39-01.xml</code>・<code>39-02.xml</code>）: 公式 Schematron ルール <code>fx-39</code> は「<code>valueDate</code>（または Split 時の両方）は <code>tradeDate</code> より後（after）であること」と定義しています。フロント実務で当日決済（Value Today / TOD、<code>tenorName="Today"</code>）を扱う場合、<code>valueDate &ge; tradeDate</code> を許容するよう社内バリデーションルールを明示的に調整しておく必要があります。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. レート表現（<code>ExchangeRate</code>・<code>quoteBasis</code>・<code>forwardPoints</code>・<code>crossRate</code>）</h2>
+      <p>
+        <code>ExchangeRate</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:123</span>）は、約定レート・スポットレート・フォワードポイント・クロスカレンシーの Side Rate を一括して保持する中核構造です。特に <strong><code>quoteBasis</code> の向き</strong>、<strong>入れ子 <code>xsd:sequence</code> による必須連鎖</strong>、<strong><code>forwardPoints</code> の単位</strong>の 3 点は設計レビューで誤りが出やすい箇所です。
+      </p>
+
+      <h3>2.1 <code>QuotedCurrencyPair</code> と <code>QuoteBasisEnum</code></h3>
+      <p>
+        <code>QuotedCurrencyPair</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:3284</span>）は <code>currency1</code>・<code>currency2</code>・<code>quoteBasis</code>（<code>QuoteBasisEnum</code>、<span class="xsd-ref">fpml-enum-5-12.xsd:3399</span>）の 3 要素で構成されます。2 通貨の金額を <i>A</i><sub>1</sub>（<code>currency1</code> の金額）、<i>A</i><sub>2</sub>（<code>currency2</code> の金額）、約定レートを <i>R</i> とすると、2 種類の <code>quoteBasis</code> は次の関係を表します。
+      </p>
+      <ul>
+        <li><strong><code>Currency2PerCurrency1</code></strong>（1 単位の <code>currency1</code> あたりの <code>currency2</code> 額）：
+          <math display="block">
+            <mi>R</mi>
+            <mo>=</mo>
+            <mfrac>
+              <msub><mi>A</mi><mn>2</mn></msub>
+              <msub><mi>A</mi><mn>1</mn></msub>
+            </mfrac>
+            <mspace width="1.2em"/>
+            <mtext>（例：currency1 = USD, currency2 = JPY, </mtext>
+            <mi>R</mi><mo>=</mo><mn>150.00</mn>
+            <mtext> なら 1 USD = 150.00 JPY）</mtext>
+          </math>
+        </li>
+        <li><strong><code>Currency1PerCurrency2</code></strong>（1 単位の <code>currency2</code> あたりの <code>currency1</code> 額）：
+          <math display="block">
+            <mi>R</mi>
+            <mo>=</mo>
+            <mfrac>
+              <msub><mi>A</mi><mn>1</mn></msub>
+              <msub><mi>A</mi><mn>2</mn></msub>
+            </mfrac>
+            <mspace width="1.2em"/>
+            <mtext>（例：currency1 = USD, currency2 = EUR, </mtext>
+            <mi>R</mi><mo>=</mo><mn>1.0840</mn>
+            <mtext> なら 1 EUR = 1.0840 USD）</mtext>
+          </math>
+        </li>
+      </ul>
+      <p>
+        XSD 上は <code>exchangedCurrency1</code> / <code>2</code> の通貨順と <code>quotedCurrencyPair/currency1</code> / <code>currency2</code> の順序が一致していなくても有効ですが、<strong><code>quoteBasis</code> が参照するのはあくまで <code>quotedCurrencyPair</code> 内の <code>currency1</code> と <code>currency2</code></strong> です。市場慣行（EUR/USD、GBP/USD、USD/JPY、EUR/JPY 等）の順に <code>currency1</code>・<code>currency2</code> を並べ、<code>Currency2PerCurrency1</code> に統一すると人間にもシステムにも誤読が少なくなります。
+      </p>
+
+      <h3>2.2 <code>spotRate</code>・<code>forwardPoints</code>・<code>pointValue</code> の入れ子制約と単位</h3>
+      <p>
+        <code>ExchangeRate</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:123</span>）では、<code>rate</code> の後に <strong>2 段階に入れ子になった任意 <code>xsd:sequence</code></strong> が定義されています。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>出現順</th>
+              <th>要素名 / 型</th>
+              <th>多重度（親ブロック内）</th>
+              <th>XSD 構造制約と業務ルール上の注意点</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td><code>quotedCurrencyPair</code> (<code>QuotedCurrencyPair</code>)</td>
+              <td>必須 (1)</td>
+              <td><code>currency1</code>・<code>currency2</code>・<code>quoteBasis</code> の 3 要素すべて必須。</td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td><code>rate</code> (<code>PositiveDecimal</code>)</td>
+              <td>必須 (1)</td>
+              <td>約定の All-in レート（正の小数）。</td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td><code>spotRate</code> (<code>PositiveDecimal</code>)</td>
+              <td>任意ブロック内の必須 (1)</td>
+              <td><code>forwardPoints</code> を記載する場合、先に <code>spotRate</code> を必ず記載する必要がある。</td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td><code>forwardPoints</code> (<code>xsd:decimal</code>)</td>
+              <td>内側の任意ブロック内の必須 (1)</td>
+              <td><strong>負数可</strong>（ディスカウント時）。<strong><code>spotRate</code> なしで単独記述すると XSD 違反</strong>。単位は pips 整数ではなく<strong>レート単位の小数</strong>（業務ルール <code>fx-3</code> / <code>fx-30</code>：<i>R</i> = <i>R</i><sub>spot</sub> + <i>P</i><sub>fwd</sub>）。</td>
+            </tr>
+            <tr>
+              <td>5</td>
+              <td><code>pointValue</code> (<code>PointValue</code>, <span class="xsd-ref">fpml-fx-5-12.xsd:8</span>)</td>
+              <td><code>forwardPoints</code> ブロック内の任意 (0..1)</td>
+              <td>正規表現 <code>1</code> または <code>0.0*1</code> に制限（例：EUR/USD は <code>0.0001</code>、JPY クロスは <code>0.01</code>）。<strong><code>forwardPoints</code> なしで記述すると XSD 違反</strong>。</td>
+            </tr>
+            <tr>
+              <td>6</td>
+              <td><code>crossRate</code> (<code>CrossRate</code>, <span class="xsd-ref">fpml-fx-5-12.xsd:18</span>)</td>
+              <td>任意・複数 (0..&infin;)</td>
+              <td><code>QuotedCurrencyPair</code> を直接継承し、<code>rate</code>（必須）および任意の <code>spotRate</code>・<code>forwardPoints</code> を持つ。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout-note">
+        <div class="callout-title"><code>forwardPoints</code> の単位に関する実務上の注意点</div>
+        <p>
+          ディーリング画面やブローカー通知ではフォワードポイントを「+40 pips」「&minus;120 pips」のように整数（pips）で表示するのが一般的です。しかし FpML 5.12 の XSD 注釈（<span class="xsd-ref">fpml-fx-5-12.xsd:147</span>）、公式サンプル（<code>fx-ex03-fx-fwd.xml</code>：<code>spotRate=0.9130</code>, <code>forwardPoints=0.0045</code>, <code>rate=0.9175</code>；<code>fx-ex05-fx-fwd-w-ssi.xml</code>：同数値に <code>pointValue=0.0001</code> を併記）、および違反テストケース（<code>invalid-fx-3-01.xml</code>・<code>invalid-fx-30-01.xml</code>）では、<strong><code>forwardPoints</code> はすでにレート単位（小数）に換算された値として格納し、<i>R</i> = <i>R</i><sub>spot</sub> + <i>P</i><sub>fwd</sub> がそのまま成立する</strong>仕様になっています。<code>pointValue</code> は計算係数ではなく「1 pip の大きさがいくらか」を記録する補助属性であるため、システム連携時に pips 整数を誤って格納しないよう変換レイヤのテストが必要です。
+        </p>
+      </div>
+
+      <h3>2.3 クロスカレンシー取引の Side Rate 管理（<code>crossRate</code>）</h3>
+      <p>
+        EUR/JPY や GBP/EUR のような非ドル通貨ペア（Cross Currency）を約定した場合、フロントオフィスでは対 USD の 2 本のレッグ（Side Rates：例 EUR/USD と USD/JPY）に分解してリスク管理・ポジション集計・デスク間 PnL 帰属を行います。FpML 4.x では固定的な <code>sideRates</code> 構造を使っていましたが、FpML 5.1 で複数本を柔軟に保持できる <code>crossRate</code>（型 <code>CrossRate</code>、<span class="xsd-ref">fpml-fx-5-12.xsd:18</span>）へ刷新されました（公式サンプル <code>fx-ex02-spot-cross-w-side-rates.xml</code>）。
+      </p>
+
+      <div class="callout callout-business">
+        <div class="callout-title">フロント Booking 実務メモ: <code>crossRate</code> を使ったリスク分解と整合性検証</div>
+        <ul>
+          <li><strong><code>CrossRate</code> の構造の違い</strong>: <code>CrossRate</code> は <code>QuotedCurrencyPair</code> を継承しているため、<code>&lt;quotedCurrencyPair&gt;</code> ラッパーを置かず、<code>&lt;crossRate&gt;</code> 直下に <code>currency1</code> &rarr; <code>currency2</code> &rarr; <code>quoteBasis</code> &rarr; <code>rate</code> &rarr;（任意 <code>spotRate</code> &rarr; 任意 <code>forwardPoints</code>）の順で記述します。</li>
+          <li><strong>仲介通貨と通貨ペアの整合性（業務ルール <code>fx-54a</code>〜<code>fx-55</code>）</strong>: 違反テストケース <code>invalid-fx-54a-01.xml</code>・<code>54b-01.xml</code>・<code>55-01.xml</code> が示す通り、2 本の <code>crossRate</code> は共通の仲介通貨（通常 <code>USD</code>）を共有し、残る 2 通貨が親の <code>quotedCurrencyPair</code> と一致している必要があります。また各 <code>crossRate</code> に <code>forwardPoints</code> を載せる場合は、それぞれの <code>crossRate</code> 内でも <i>R</i> = <i>R</i><sub>spot</sub> + <i>P</i><sub>fwd</sub> を満たす必要があります（<code>invalid-fx-30-01.xml</code>）。</li>
+          <li><strong>公式サンプル <code>fx-ex02</code> 参照時の補足</strong>: ワークスペース同梱の <code>fx-ex02-spot-cross-w-side-rates.xml</code> は FpML 初期版の構造サンプルであり、GBP/EUR レート計算の向きに歴史的な逆転が含まれています（2019 年版のテストケース <code>invalid-fx-54a</code> 系では <code>1.2495 / 1.113747407 = 1.121888134</code> へ修正されています）。本番設計では下記の例1のように、各レッグの <code>quoteBasis</code> に沿ったクロス乗除算と All-in レートが一致することを検証してください。</li>
+        </ul>
+      </div>
+
+      <h3>例1: Cross Side Rate と Forward Points を備えた EUR/JPY 3M Forward（<code>executionAdvice</code>）</h3>
+      <p>
+        EUR 10,000,000（<code>dealtCurrency="ExchangedCurrency1"</code>）の 3M EUR/JPY Forward を、対 USD の 2 本の <code>crossRate</code>（EUR/USD：Spot 1.0800 + 0.0040 = 1.0840、USD/JPY：Spot 150.00 &minus; 1.20 = 148.80、クロス計算 1.0840 &times; 148.80 = 161.2992）とともに社内配信する XSD 検証済み例です。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>例1: EUR/JPY 3M Forward（productType・dealtCurrency・tenorPeriod・pointValue・crossRate 付き）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdvice</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-20261223-0401<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>MID-BACK-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-23T10:10:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>FX-XCCY-20261223-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;accountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxCross"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>FWD-EURJPY-4001<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-23<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+<span class="xml-hl">      <span class="xml-tag">&lt;primaryAssetClass&gt;</span>ForeignExchange<span class="xml-tag">&lt;/primaryAssetClass&gt;</span></span>
+<span class="xml-hl">      <span class="xml-tag">&lt;productType&gt;</span>ForeignExchange:Forward<span class="xml-tag">&lt;/productType&gt;</span></span>
+      <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxCross"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>EUR<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;payerAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxCross"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>1612992000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+<span class="xml-hl">      <span class="xml-tag">&lt;dealtCurrency&gt;</span>ExchangedCurrency1<span class="xml-tag">&lt;/dealtCurrency&gt;</span></span>
+<span class="xml-hl">      <span class="xml-tag">&lt;tenorPeriod&gt;</span><span class="xml-tag">&lt;periodMultiplier&gt;</span>3<span class="xml-tag">&lt;/periodMultiplier&gt;</span><span class="xml-tag">&lt;period&gt;</span>M<span class="xml-tag">&lt;/period&gt;</span><span class="xml-tag">&lt;/tenorPeriod&gt;</span></span>
+      <span class="xml-tag">&lt;valueDate&gt;</span>2027-03-25<span class="xml-tag">&lt;/valueDate&gt;</span>
+      <span class="xml-tag">&lt;exchangeRate&gt;</span>
+        <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;currency1&gt;</span>EUR<span class="xml-tag">&lt;/currency1&gt;</span>
+          <span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+        <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+        <span class="xml-tag">&lt;rate&gt;</span>161.2992<span class="xml-tag">&lt;/rate&gt;</span>
+<span class="xml-hl">        <span class="xml-tag">&lt;spotRate&gt;</span>162.00<span class="xml-tag">&lt;/spotRate&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;forwardPoints&gt;</span>-0.7008<span class="xml-tag">&lt;/forwardPoints&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;pointValue&gt;</span>0.01<span class="xml-tag">&lt;/pointValue&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;crossRate&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;currency1&gt;</span>EUR<span class="xml-tag">&lt;/currency1&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;currency2&gt;</span>USD<span class="xml-tag">&lt;/currency2&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;rate&gt;</span>1.0840<span class="xml-tag">&lt;/rate&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;spotRate&gt;</span>1.0800<span class="xml-tag">&lt;/spotRate&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;forwardPoints&gt;</span>0.0040<span class="xml-tag">&lt;/forwardPoints&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;/crossRate&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;crossRate&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;rate&gt;</span>148.80<span class="xml-tag">&lt;/rate&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;spotRate&gt;</span>150.00<span class="xml-tag">&lt;/spotRate&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;forwardPoints&gt;</span>-1.20<span class="xml-tag">&lt;/forwardPoints&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;/crossRate&gt;</span></span>
+      <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+    <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>BFM8T61CT2L1QCEMIK50<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;account</span> <span class="xml-attr">id</span>=<span class="xml-val">"bookFxCross"</span><span class="xml-tag">&gt;</span>
+    <span class="xml-tag">&lt;accountId</span> <span class="xml-attr">accountIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/book-id"</span><span class="xml-tag">&gt;</span>BOOK-FX-G10-CROSS<span class="xml-tag">&lt;/accountId&gt;</span>
+    <span class="xml-tag">&lt;accountType&gt;</span>House<span class="xml-tag">&lt;/accountType&gt;</span>
+    <span class="xml-tag">&lt;accountBeneficiary</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+  <span class="xml-tag">&lt;/account&gt;</span>
+<span class="xml-tag">&lt;/executionAdvice&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. 2 種類の Split：Split Value Date と Split Settlement</h2>
+      <p>
+        FX 実務ではどちらも「スプリット（Split）」と呼ばれる 2 つの異なる概念が存在し、FpML 5.12 では配置場所と役割が明確に分かれています。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>区分</th>
+              <th>業務上の意味</th>
+              <th>FpML 5.12 要素と XSD 箇所</th>
+              <th>主な制約・検証論点</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Split Value Date</strong><br>（通貨別受渡日）</td>
+              <td>祝日差や顧客資金繰りにより、通貨 1 と通貨 2 で<strong>受渡日が異なる</strong>取引（例：USD は 1/5、JPY は 1/6 に受渡）。</td>
+              <td><code>fxSingleLeg</code> 内の <code>currency1ValueDate</code> ＋ <code>currency2ValueDate</code><br>(<span class="xsd-ref">fpml-fx-5-12.xsd:1569-1579</span>)</td>
+              <td><code>valueDate</code> とは <code>xsd:choice</code> で排他。必ず 2 要素セットで記載。同日指定は XSD を通過するが業務ルール <code>fx-20</code> 違反（<code>invalid-fx-20-01.xml</code>）。</td>
+            </tr>
+            <tr>
+              <td><strong>Split Settlement</strong><br>（決済口座分割）</td>
+              <td>受渡日は単一（または通貨別）で、1 通貨の金額を<strong>複数の受取銀行・口座へ分割送金</strong>するケース（例：<code>fx-ex06-fx-fwd-w-splits.xml</code> の USD 13M = 3M + 4M + 6M）。</td>
+              <td><code>exchangedCurrency*</code> 配下の <code>settlementInformation / settlementInstruction / splitSettlement</code><br>(<span class="xsd-ref">fpml-shared-5-12.xsd:3947</span>)</td>
+              <td><code>splitSettlementAmount</code> と <code>beneficiary</code> が必須。分割金額の合計が親の <code>paymentAmount</code> と一致するかはアプリ・業務ルール層で検証。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout-business">
+        <div class="callout-title">フロント Booking 実務メモ: Split Value Date の Booking 単位と決済リスク</div>
+        <ul>
+          <li><strong><code>currency1ValueDate</code> の対応通貨</strong>: 要素名に <code>currency1</code> / <code>currency2</code> が含まれるため、<code>exchangedCurrency1</code> の通貨と <code>quotedCurrencyPair/currency1</code> の通貨を一致させておかないと、受信システム間でどちらの通貨がどちらの受渡日か解釈が食い違う原因になります。</li>
+          <li><strong>Booking 単位と決済・資金繰りへの影響</strong>: Split Value Date 取引は法的には 1 契約であるため、FpML メッセージ上は 1 本の <code>fxSingleLeg</code> として表現します。一方、2 通貨の決済日がずれると PVP（同時決済：CLS）の対象外になりやすく、1 営業日分の決済リスク（Herstatt リスク）と資金繰りギャップが発生するため、下流のキャッシュフロー・決済エンジン側では <code>exchangedCurrency1</code> / <code>2</code> ごとに独立した受渡日レコードとして展開できるデータモデルが必要です。</li>
+        </ul>
+      </div>
+
+      <h3>例2: Split Value Date と Split Settlement を併用した FX Forward（<code>requestConfirmation</code>）</h3>
+      <p>
+        USD 受渡日（<code>2027-01-05</code>）と JPY 受渡日（<code>2027-01-06</code>）が異なる Split Value Date 取引に対し、さらに USD 10M を 2 つの受取銀行へ分割送金（4M + 6M）する XSD 検証済み例です。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>例2: currency1ValueDate / currency2ValueDate（Split Value Date）＋ splitSettlement</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-20261223-0402<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-23T11:00:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>FX-SPLIT-20261223-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>FWD-SPLIT-4002<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-23<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;settlementInformation&gt;</span>
+          <span class="xml-tag">&lt;settlementInstruction&gt;</span>
+            <span class="xml-tag">&lt;settlementMethod&gt;</span>SWIFT<span class="xml-tag">&lt;/settlementMethod&gt;</span>
+            <span class="xml-tag">&lt;beneficiary&gt;</span>
+              <span class="xml-tag">&lt;routingIds&gt;</span><span class="xml-tag">&lt;routingId</span> <span class="xml-attr">routingIdCodeScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/routingId&gt;</span><span class="xml-tag">&lt;/routingIds&gt;</span>
+            <span class="xml-tag">&lt;/beneficiary&gt;</span>
+<span class="xml-hl">            <span class="xml-tag">&lt;splitSettlement&gt;</span></span>
+<span class="xml-hl">              <span class="xml-tag">&lt;splitSettlementAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>4000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/splitSettlementAmount&gt;</span></span>
+<span class="xml-hl">              <span class="xml-tag">&lt;beneficiaryBank&gt;</span><span class="xml-tag">&lt;routingIds&gt;</span><span class="xml-tag">&lt;routingId</span> <span class="xml-attr">routingIdCodeScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/routingId&gt;</span><span class="xml-tag">&lt;/routingIds&gt;</span><span class="xml-tag">&lt;/beneficiaryBank&gt;</span></span>
+<span class="xml-hl">              <span class="xml-tag">&lt;beneficiary&gt;</span><span class="xml-tag">&lt;routingIds&gt;</span><span class="xml-tag">&lt;routingId</span> <span class="xml-attr">routingIdCodeScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/routingId&gt;</span><span class="xml-tag">&lt;/routingIds&gt;</span><span class="xml-tag">&lt;/beneficiary&gt;</span></span>
+<span class="xml-hl">            <span class="xml-tag">&lt;/splitSettlement&gt;</span></span>
+<span class="xml-hl">            <span class="xml-tag">&lt;splitSettlement&gt;</span></span>
+<span class="xml-hl">              <span class="xml-tag">&lt;splitSettlementAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>6000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/splitSettlementAmount&gt;</span></span>
+<span class="xml-hl">              <span class="xml-tag">&lt;beneficiaryBank&gt;</span><span class="xml-tag">&lt;routingIds&gt;</span><span class="xml-tag">&lt;routingId</span> <span class="xml-attr">routingIdCodeScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS4C<span class="xml-tag">&lt;/routingId&gt;</span><span class="xml-tag">&lt;/routingIds&gt;</span><span class="xml-tag">&lt;/beneficiaryBank&gt;</span></span>
+<span class="xml-hl">              <span class="xml-tag">&lt;beneficiary&gt;</span><span class="xml-tag">&lt;routingIds&gt;</span><span class="xml-tag">&lt;routingId</span> <span class="xml-attr">routingIdCodeScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/routingId&gt;</span><span class="xml-tag">&lt;/routingIds&gt;</span><span class="xml-tag">&lt;/beneficiary&gt;</span></span>
+<span class="xml-hl">            <span class="xml-tag">&lt;/splitSettlement&gt;</span></span>
+          <span class="xml-tag">&lt;/settlementInstruction&gt;</span>
+        <span class="xml-tag">&lt;/settlementInformation&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>1528500000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;settlementInformation&gt;</span><span class="xml-tag">&lt;standardSettlementStyle&gt;</span>Standard<span class="xml-tag">&lt;/standardSettlementStyle&gt;</span><span class="xml-tag">&lt;/settlementInformation&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+      <span class="xml-tag">&lt;dealtCurrency&gt;</span>ExchangedCurrency1<span class="xml-tag">&lt;/dealtCurrency&gt;</span>
+<span class="xml-hl">      <span class="xml-tag">&lt;currency1ValueDate&gt;</span>2027-01-05<span class="xml-tag">&lt;/currency1ValueDate&gt;</span></span>
+<span class="xml-hl">      <span class="xml-tag">&lt;currency2ValueDate&gt;</span>2027-01-06<span class="xml-tag">&lt;/currency2ValueDate&gt;</span></span>
+      <span class="xml-tag">&lt;exchangeRate&gt;</span>
+        <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span>
+          <span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+        <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+        <span class="xml-tag">&lt;rate&gt;</span>152.85<span class="xml-tag">&lt;/rate&gt;</span>
+        <span class="xml-tag">&lt;spotRate&gt;</span>153.00<span class="xml-tag">&lt;/spotRate&gt;</span>
+        <span class="xml-tag">&lt;forwardPoints&gt;</span>-0.15<span class="xml-tag">&lt;/forwardPoints&gt;</span>
+        <span class="xml-tag">&lt;pointValue&gt;</span>0.01<span class="xml-tag">&lt;/pointValue&gt;</span>
+      <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+    <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>BFM8T61CT2L1QCEMIK50<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. Flexible Forward（Window Forward）の構造と Booking 設計（<code>fxFlexibleForward</code>）</h2>
+      <p>
+        事業法人の実需ヘッジで広く用いられる <strong>Window Forward / Flexible Forward（期間選択型為替予約）</strong>は、約定した固定フォワードレートで一定期間（Execution Window）の任意の営業日に全額または分割実行（Drawdown / Take-up）できるアウトライト取引です（満期日時点の未実行残高は自動的に実行されます）。FpML 5.12 では専用の商品要素 <code>fxFlexibleForward</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:1455</span>、型 <code>FxFlexibleForward</code> <span class="xsd-ref">:587</span>、公式サンプル <code>fx-ex27-flexible-term-forward.xml</code>）で表現します。
+      </p>
+
+      <h3>4.1 なぜ <code>fxSingleLeg</code> ではなくオプション系モデルを採用しているのか</h3>
+      <p>
+        XSD 注釈（<span class="xsd-ref">fpml-fx-5-12.xsd:589</span>）に明記されている通り、Flexible Forward はアウトライト取引でありながら「顧客が実行タイミングを選択する権利」を持つため、<code>exchangedCurrency1</code> / <code>2</code> ではなくオプション系コンポーネントである <strong><code>BuyerSeller.model</code></strong>（顧客 = <code>buyerPartyReference</code>、銀行 = <code>sellerPartyReference</code>）と <strong><code>PutCallCurrency.model</code></strong>（<span class="xsd-ref">:1651</span>：買い手が売る <code>putCurrency</code>、買い手が買う <code>callCurrency</code>）を採用しています。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>設計項目</th>
+              <th><code>fxSingleLeg</code> (<code>FxSingleLeg</code>)</th>
+              <th><code>fxFlexibleForward</code> (<code>FxFlexibleForward</code>)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>当事者・通貨方向</strong></td>
+              <td><code>exchangedCurrency1</code> / <code>2</code> の各 <code>payer</code> / <code>receiver</code>（対等交換）</td>
+              <td><code>BuyerSeller.model</code>（顧客 = Buyer、銀行 = Seller）＋ <code>putCurrency</code> / <code>callCurrency</code>（通貨コードのみ）</td>
+            </tr>
+            <tr>
+              <td><strong>想定元本</strong></td>
+              <td>両通貨の <code>paymentAmount</code> をそれぞれ必須記述</td>
+              <td><code>notionalAmount</code>（総枠、必須）、<code>minimumExecutionAmount</code>（最小分割額、任意）、<code>settlementAmount</code>（対価総額、任意）</td>
+            </tr>
+            <tr>
+              <td><strong>受渡・実行期間</strong></td>
+              <td>確定日 <code>valueDate</code>（または <code>currency1ValueDate</code> / <code>currency2ValueDate</code>）</td>
+              <td><code>executionPeriodDates</code>（<code>id</code> 属性必須・<code>startDate</code>・<code>expiryDate</code>・<code>businessCenters</code>）＋ 任意の <code>earliestExecutionTime</code> / <code>latestExecutionTime</code>（ペア必須）＋ 任意の <code>settlementDateOffset</code>（<code>RelativeDateOffset</code>）＋ 任意の <code>finalSettlementDate</code></td>
+            </tr>
+            <tr>
+              <td><strong>レート構造</strong></td>
+              <td><code>exchangeRate</code>（内部に <code>quotedCurrencyPair</code> ラッパーあり、<code>forwardPoints</code>・<code>pointValue</code>・<code>crossRate</code> 対応）</td>
+              <td><code>forwardRate</code>（型 <code>FxFlexibleForwardRate</code> <span class="xsd-ref">:677</span>：<code>QuotedCurrencyPair</code> を直接継承し <code>currency1</code> / <code>currency2</code> / <code>quoteBasis</code> / <code>rate</code> / 任意 <code>spotRate</code> のみ）</td>
+            </tr>
+            <tr>
+              <td><strong>開始時手数料</strong></td>
+              <td>商品要素内になし（必要時は <code>trade/otherPartyPayment</code>）</td>
+              <td><code>additionalPayment</code>（<code>Payment</code>、0..1：開始時フィー）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="diagram-box" role="img" aria-label="Flexible Forward の約定・部分実行・満期残高処理の Booking ライフサイクル図">
+        <svg viewBox="0 0 860 225" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:840px;margin:0 auto;">
+          <defs>
+            <marker id="arr-ff" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+            </marker>
+            <marker id="arr-ff-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e"/>
+            </marker>
+          </defs>
+
+          <rect x="10" y="10" width="840" height="205" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.2"/>
+          <text x="24" y="32" font-size="12" font-weight="700" font-family="monospace" fill="#0f172a">Window Forward（fxFlexibleForward）の実務 Booking 単位：親枠管理 + 子実行取引</text>
+
+          <!-- Parent Box -->
+          <rect x="24" y="48" width="250" height="145" rx="6" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+          <text x="36" y="68" font-size="11.5" font-weight="700" font-family="monospace" fill="#1e3a8a">親契約: fxFlexibleForward</text>
+          <text x="36" y="88" font-size="10.2" fill="#1e40af">約定日: 2026-12-23</text>
+          <text x="36" y="105" font-size="10.2" fill="#1e40af">総枠: EUR 10,000,000</text>
+          <text x="36" y="122" font-size="10.2" fill="#1e40af">最小実行額: EUR 500,000</text>
+          <text x="36" y="139" font-size="10.2" fill="#1e40af">期間: 2027-01-04〜03-31</text>
+          <text x="36" y="156" font-size="10.2" fill="#1e40af">固定レート: 1.0850 (EUR/USD)</text>
+          <text x="36" y="177" font-size="9.8" font-family="monospace" fill="#475569">Trade ID: FFWD-4003</text>
+
+          <!-- Drawdown 1 -->
+          <rect x="330" y="48" width="240" height="62" rx="6" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.3"/>
+          <text x="342" y="67" font-size="11" font-weight="700" font-family="monospace" fill="#115e59">子取引 1: fxSingleLeg (Drawdown)</text>
+          <text x="342" y="84" font-size="10" fill="#115e59">2027-02-10 実行 / EUR 3M (T+2 受渡)</text>
+          <text x="342" y="100" font-size="9.6" font-family="monospace" fill="#0f766e">linkedTrade &rarr; FFWD-4003 (親残高 7M)</text>
+
+          <!-- Drawdown 2 -->
+          <rect x="330" y="126" width="240" height="66" rx="6" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.3"/>
+          <text x="342" y="145" font-size="11" font-weight="700" font-family="monospace" fill="#115e59">子取引 2: fxSingleLeg (満期残高)</text>
+          <text x="342" y="162" font-size="10" fill="#115e59">2027-03-31 自動実行 / EUR 7M</text>
+          <text x="342" y="178" font-size="9.6" font-family="monospace" fill="#0f766e">finalSettlementDate: 2027-04-02</text>
+
+          <!-- Risk / Backoffice Box -->
+          <rect x="616" y="48" width="218" height="145" rx="6" fill="#fffbeb" stroke="#d97706" stroke-width="1.3"/>
+          <text x="628" y="68" font-size="11" font-weight="700" fill="#92400e">Booking・リスク管理の分離</text>
+          <text x="628" y="90" font-size="10" fill="#78350f">&bull; 親枠: 未実行残高の</text>
+          <text x="638" y="105" font-size="10" fill="#78350f">為替リスク・最不利日評価</text>
+          <text x="628" y="126" font-size="10" fill="#78350f">&bull; 子取引: 確定受渡日と</text>
+          <text x="638" y="141" font-size="10" fill="#78350f">SWIFT / CLS 決済指図</text>
+          <text x="628" y="162" font-size="10" fill="#78350f">&bull; 実行ごとに親残高を減額</text>
+          <text x="638" y="177" font-size="10" fill="#78350f">（L09 の部分解約と連動）</text>
+
+          <!-- Arrows -->
+          <line x1="274" y1="90" x2="326" y2="79" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-ff-teal)"/>
+          <line x1="274" y1="145" x2="326" y2="158" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-ff-teal)"/>
+          <line x1="570" y1="79" x2="612" y2="95" stroke="#1d4ed8" stroke-width="1.4" marker-end="url(#arr-ff)"/>
+          <line x1="570" y1="158" x2="612" y2="145" stroke="#1d4ed8" stroke-width="1.4" marker-end="url(#arr-ff)"/>
+        </svg>
+        <div class="diagram-caption">図2: Window Forward（<code>fxFlexibleForward</code>）における親枠管理と子実行取引（<code>fxSingleLeg</code>）の分離設計</div>
+      </div>
+
+      <div class="callout callout-business">
+        <div class="callout-title">フロント Booking 実務メモ: Window Forward の XSD 注意点と Booking 単位</div>
+        <ul>
+          <li><strong>XSD 上の見落としやすい 3 制約</strong>: (1) <code>executionPeriodDates</code> の <strong><code>id</code> 属性は <code>use="required"</code> で必須</strong>（<code>settlementDateOffset</code> を省略しても <code>id</code> は省略不可）、(2) <code>earliestExecutionTime</code> と <code>latestExecutionTime</code> は同一 <code>xsd:sequence</code> 内のため<strong>両方書くか両方省略するか</strong>の 2 択、(3) <code>forwardRate</code> 内には <code>&lt;quotedCurrencyPair&gt;</code> タグを書かず直接 <code>currency1</code>・<code>currency2</code>・<code>quoteBasis</code> を並べます。</li>
+          <li><strong>Booking 単位の設計</strong>: 約定時点では受渡日・分割回数が未確定のため、1 本の <code>fxFlexibleForward</code> として総枠とリスクをブックします（プライシング上は金利差の順ざや／逆ざやに応じ、銀行にとって不利な側のウィンドウ端点でフォワードポイントを評価するのが慣行です）。期中に顧客から部分実行（Drawdown）の指示を受けたら、親の残高を減額しつつ確定受渡日と SSI を持つ <code>fxSingleLeg</code> を子取引として起票し、<code>linkedTrade</code> で親取引 ID へ紐付けると、バックオフィス決済基盤（確定キャッシュフロー前提）と無理なく連携できます。</li>
+        </ul>
+      </div>
+
+      <h3>例3: EUR/USD Window Forward の約定確認（<code>requestConfirmation</code> + <code>fxFlexibleForward</code>）</h3>
+      <p>
+        顧客（<code>clientCorp</code> = Buyer）が EUR 買い（<code>callCurrency="EUR"</code>）・USD 売り（<code>putCurrency="USD"</code>）の総枠 EUR 10M を、2027-01-04〜2027-03-31 のウィンドウ期間中に最小 EUR 500,000 単位・固定レート 1.0850 で引き出せる契約の XSD 検証済み例です（公式サンプル <code>fx-ex27-flexible-term-forward.xml</code> の <code>dataDocument</code> を実務の <code>requestConfirmation</code> へ構成し直した形です）。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>例3: fxFlexibleForward（Window Forward）の requestConfirmation 完全例</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-20261223-0403<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>529900DTJ5A7S5UCBB52<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-23T11:30:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>FX-FFWD-20261223-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>FFWD-4003<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-23<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+<span class="xml-hl">    <span class="xml-tag">&lt;fxFlexibleForward&gt;</span></span>
+      <span class="xml-tag">&lt;buyerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"clientCorp"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;sellerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+<span class="xml-hl">      <span class="xml-tag">&lt;putCurrency&gt;</span>USD<span class="xml-tag">&lt;/putCurrency&gt;</span></span>
+<span class="xml-hl">      <span class="xml-tag">&lt;callCurrency&gt;</span>EUR<span class="xml-tag">&lt;/callCurrency&gt;</span></span>
+      <span class="xml-tag">&lt;notionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>EUR<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/notionalAmount&gt;</span>
+      <span class="xml-tag">&lt;minimumExecutionAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>EUR<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>500000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/minimumExecutionAmount&gt;</span>
+      <span class="xml-tag">&lt;settlementAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10850000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/settlementAmount&gt;</span>
+<span class="xml-hl">      <span class="xml-tag">&lt;executionPeriodDates</span> <span class="xml-attr">id</span>=<span class="xml-val">"windowPeriod1"</span><span class="xml-tag">&gt;</span></span>
+        <span class="xml-tag">&lt;startDate&gt;</span>2027-01-04<span class="xml-tag">&lt;/startDate&gt;</span>
+        <span class="xml-tag">&lt;expiryDate&gt;</span>2027-03-31<span class="xml-tag">&lt;/expiryDate&gt;</span>
+        <span class="xml-tag">&lt;businessCenters&gt;</span>
+          <span class="xml-tag">&lt;businessCenter&gt;</span>EUTA<span class="xml-tag">&lt;/businessCenter&gt;</span>
+          <span class="xml-tag">&lt;businessCenter&gt;</span>USNY<span class="xml-tag">&lt;/businessCenter&gt;</span>
+        <span class="xml-tag">&lt;/businessCenters&gt;</span>
+      <span class="xml-tag">&lt;/executionPeriodDates&gt;</span>
+      <span class="xml-tag">&lt;earliestExecutionTime&gt;</span>
+        <span class="xml-tag">&lt;hourMinuteTime&gt;</span>09:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span>
+        <span class="xml-tag">&lt;businessCenter&gt;</span>JPTO<span class="xml-tag">&lt;/businessCenter&gt;</span>
+      <span class="xml-tag">&lt;/earliestExecutionTime&gt;</span>
+      <span class="xml-tag">&lt;latestExecutionTime&gt;</span>
+        <span class="xml-tag">&lt;hourMinuteTime&gt;</span>15:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span>
+        <span class="xml-tag">&lt;businessCenter&gt;</span>JPTO<span class="xml-tag">&lt;/businessCenter&gt;</span>
+      <span class="xml-tag">&lt;/latestExecutionTime&gt;</span>
+      <span class="xml-tag">&lt;settlementDateOffset&gt;</span>
+        <span class="xml-tag">&lt;periodMultiplier&gt;</span>2<span class="xml-tag">&lt;/periodMultiplier&gt;</span>
+        <span class="xml-tag">&lt;period&gt;</span>D<span class="xml-tag">&lt;/period&gt;</span>
+        <span class="xml-tag">&lt;dayType&gt;</span>Business<span class="xml-tag">&lt;/dayType&gt;</span>
+        <span class="xml-tag">&lt;businessDayConvention&gt;</span>NONE<span class="xml-tag">&lt;/businessDayConvention&gt;</span>
+        <span class="xml-tag">&lt;businessCenters&gt;</span>
+          <span class="xml-tag">&lt;businessCenter&gt;</span>EUTA<span class="xml-tag">&lt;/businessCenter&gt;</span>
+          <span class="xml-tag">&lt;businessCenter&gt;</span>USNY<span class="xml-tag">&lt;/businessCenter&gt;</span>
+        <span class="xml-tag">&lt;/businessCenters&gt;</span>
+        <span class="xml-tag">&lt;dateRelativeTo</span> <span class="xml-attr">href</span>=<span class="xml-val">"windowPeriod1"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;/settlementDateOffset&gt;</span>
+      <span class="xml-tag">&lt;finalSettlementDate&gt;</span>2027-04-02<span class="xml-tag">&lt;/finalSettlementDate&gt;</span>
+<span class="xml-hl">      <span class="xml-tag">&lt;forwardRate&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;currency1&gt;</span>EUR<span class="xml-tag">&lt;/currency1&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;currency2&gt;</span>USD<span class="xml-tag">&lt;/currency2&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;rate&gt;</span>1.0850<span class="xml-tag">&lt;/rate&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;spotRate&gt;</span>1.0800<span class="xml-tag">&lt;/spotRate&gt;</span></span>
+<span class="xml-hl">      <span class="xml-tag">&lt;/forwardRate&gt;</span></span>
+    <span class="xml-tag">&lt;/fxFlexibleForward&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"clientCorp"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>529900DTJ5A7S5UCBB52<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section class="quiz-section" aria-label="理解度確認演習">
+      <h2>5. インタラクティブ演習（全 5 問）</h2>
+      <p>L03 の振り返り 1 問に加え、L04 の <code>fxSingleLeg</code>・レート構造・Split・<code>fxFlexibleForward</code> の設計判断とレビュー観点を確認します。</p>
+
+      <div class="quiz-toolbar">
+        <span id="quiz-score-text" class="quiz-score">進捗: 0 / 5 問回答済み（正解: 0 / 5）</span>
+        <button type="button" id="quiz-reset-all" class="btn btn-secondary">すべての演習をリセット</button>
+      </div>
+
+      <!-- Q1: Spaced Retrieval from L03 (Correct: D) -->
+      <article class="quiz-card" data-quiz-id="l04-q1" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q1</span>
+          <span class="quiz-type-tag">L03 復習（参照構造・営業日調整・SSI）</span>
+        </div>
+        <p class="quiz-prompt">
+          L03 で学んだ参照構造・日付慣行・決済情報に関する記述として、FpML 5.12 の XSD 定義と検証境界に照らして正しいものはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>SettlementInformation</code>（<code>fpml-shared-5-12.xsd:3780</code>）は <code>xsd:choice</code> のため、<code>standardSettlementStyle</code> と <code>settlementInstruction</code> を同一ブロックに並記すると XSD 検証エラーになります。">
+            <span class="quiz-option-label">A</span>
+            <span><code>settlementInformation</code> 内では <code>standardSettlementStyle</code> と <code>settlementInstruction</code> を両方並記して補足できる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="XSD 1.0 の <code>xsd:IDREF</code> は文書内に該当 <code>id</code> が存在するかのみを検査し、参照先の要素型が <code>BusinessCenters</code> かどうかまでは検査しません（違反例：<code>invalid-shared-11-01.xml</code>）。">
+            <span class="quiz-option-label">B</span>
+            <span><code>businessCentersReference</code> の <code>href</code> が日付要素の <code>id</code> を指している誤りは、XSD 1.0 バリデータが型不一致として自動検出する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>SettlementInstruction</code>（<code>fpml-shared-5-12.xsd:3797</code>）で必須なのは <code>beneficiary</code> のみであり、<code>correspondentInformation</code> や <code>beneficiaryBank</code> は任意です。">
+            <span class="quiz-option-label">C</span>
+            <span><code>settlementInstruction</code> では <code>correspondentInformation</code> と <code>beneficiaryBank</code> の両方を記述することが XSD 上必須である。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>BusinessDayAdjustments</code>（<code>fpml-shared-5-12.xsd:764</code>）は <code>BusinessCentersOrReference.model</code> が <code>minOccurs=&quot;0&quot;</code> のため、<code>NONE</code> とカレンダーの併記や <code>MODFOLLOWING</code> でのカレンダー省略は XSD を通過し、業務ルール層（<code>shared-1</code> 系）で検証します。">
+            <span class="quiz-option-label">D</span>
+            <span><code>BusinessDayAdjustments</code> で <code>NONE</code> にカレンダーを併記しても XSD は通過するため、業務ルール層での検証が必要である。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q2: Mapping Judgment - Split Value Date vs Split Settlement & Window Forward (Correct: A) -->
+      <article class="quiz-card" data-quiz-id="l04-q2" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q2</span>
+          <span class="quiz-type-tag">マッピング判断（Split・Flexible Forward）</span>
+        </div>
+        <p class="quiz-prompt">
+          顧客と EUR 10M の EUR/USD 取引を約定した。条件は「2027-01-04〜03-31 の任意営業日に最小 EUR 500,000 単位で固定レート 1.0850 にて複数回実行可能、未実行残高は 03-31 に自動実行、受渡は各実行日の 2 営業日後」である。この新規約定の表現として適切なものはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="期間内の任意営業日に固定レートで分割実行・残高自動実行を行う取引は <code>fxFlexibleForward</code>（<code>fpml-fx-5-12.xsd:1455</code>）で表現します。顧客が <code>buyerPartyReference</code>、ウィンドウ期間を <code>executionPeriodDates</code>、T+2 受渡を <code>settlementDateOffset</code> で記述します。">
+            <span class="quiz-option-label">A</span>
+            <span><code>fxFlexibleForward</code> を用い、<code>executionPeriodDates</code>・<code>minimumExecutionAmount</code>・<code>settlementDateOffset</code>・<code>forwardRate</code> で表現する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>currency1ValueDate</code> / <code>currency2ValueDate</code> は通貨 1 と通貨 2 で確定受渡日が 1 日ずつ異なる Split Value Date 用であり、任意の複数回実行ウィンドウは表現できません。">
+            <span class="quiz-option-label">B</span>
+            <span><code>fxSingleLeg</code> を用い、ウィンドウ開始日を <code>currency1ValueDate</code>、終了日を <code>currency2ValueDate</code> として表現する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>splitSettlement</code> は確定した 1 取引の決済金額を複数の受取口座へ分割送金する決済指図であり、実行タイミングの選択権や最小実行額は表現できません。">
+            <span class="quiz-option-label">C</span>
+            <span><code>fxSingleLeg</code> を用い、最終受渡日を <code>valueDate</code> とした上で <code>splitSettlement</code> に最小実行額を並べて表現する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="Flexible Forward は満期時の未実行残高が強制実行されるアウトライト取引であり、権利放棄が可能な <code>fxOption</code> とは経済性が異なります。">
+            <span class="quiz-option-label">D</span>
+            <span><code>fxOption</code>（American Exercise）を用い、プレミアムを 0 と指定して未実行残高の強制実行条件を表現する。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q3: XML Defect Review (XSD structural violation in ExchangeRate) (Correct: B) -->
+      <article class="quiz-card" data-quiz-id="l04-q3" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q3</span>
+          <span class="quiz-type-tag">XML レビュー（XSD 構造違反）</span>
+        </div>
+        <p class="quiz-prompt">
+          以下の <code>fxSingleLeg</code> スニペットを <code>requestConfirmation</code> 内に配置して <code>fpml-main-5-12.xsd</code> で検証したところ、XSD 検証エラーになった。直接の XSD 違反原因として正しい指摘はどれか。
+        </p>
+        <div class="code-block">
+          <div class="code-header">
+            <span>レビュー対象 XML（fxSingleLeg 抜粋）</span>
+            <span class="code-status-err">XSD Invalid</span>
+          </div>
+<pre><code><span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+  <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+    <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+    <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+    <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>EUR<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>5000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+  <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+  <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+    <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+    <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+    <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>5420000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+  <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+  <span class="xml-tag">&lt;tenorPeriod&gt;</span><span class="xml-tag">&lt;periodMultiplier&gt;</span>3<span class="xml-tag">&lt;/periodMultiplier&gt;</span><span class="xml-tag">&lt;period&gt;</span>M<span class="xml-tag">&lt;/period&gt;</span><span class="xml-tag">&lt;/tenorPeriod&gt;</span>
+  <span class="xml-tag">&lt;valueDate&gt;</span>2027-03-25<span class="xml-tag">&lt;/valueDate&gt;</span>
+  <span class="xml-tag">&lt;exchangeRate&gt;</span>
+    <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+      <span class="xml-tag">&lt;currency1&gt;</span>EUR<span class="xml-tag">&lt;/currency1&gt;</span>
+      <span class="xml-tag">&lt;currency2&gt;</span>USD<span class="xml-tag">&lt;/currency2&gt;</span>
+      <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+    <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+    <span class="xml-tag">&lt;rate&gt;</span>1.0840<span class="xml-tag">&lt;/rate&gt;</span>
+    <span class="xml-tag">&lt;forwardPoints&gt;</span>0.0040<span class="xml-tag">&lt;/forwardPoints&gt;</span>
+    <span class="xml-tag">&lt;pointValue&gt;</span>0.0001<span class="xml-tag">&lt;/pointValue&gt;</span>
+  <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+<span class="xml-tag">&lt;/fxSingleLeg&gt;</span></code></pre>
+        </div>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>FxCoreDetails.model</code>（<code>fpml-fx-5-12.xsd:1546</code>）では <code>dealtCurrency</code> は <code>minOccurs=&quot;0&quot;</code> の任意要素であり、省略して直接 <code>tenorPeriod</code> を配置しても XSD 準拠です。">
+            <span class="quiz-option-label">A</span>
+            <span><code>exchangedCurrency2</code> と <code>tenorPeriod</code> の間に必須要素である <code>dealtCurrency</code> が省略されている。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>ExchangeRate</code>（<code>fpml-fx-5-12.xsd:139-158</code>）では <code>forwardPoints</code> と <code>pointValue</code> が <code>spotRate</code> を先頭に持つ入れ子 <code>xsd:sequence</code> 内に定義されているため、<code>spotRate</code> を省略して <code>forwardPoints</code> を書くと XSD 検証エラーになります。">
+            <span class="quiz-option-label">B</span>
+            <span><code>exchangeRate</code> 内で、入れ子シーケンスの先頭に必須の <code>spotRate</code> を省略したまま <code>forwardPoints</code> を記述している。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>FxCoreDetails.model</code> では <code>FxTenor.model</code>（<code>tenorPeriod</code>）は <code>valueDate</code> の直前に配置するのが正しい順序です。">
+            <span class="quiz-option-label">C</span>
+            <span><code>tenorPeriod</code> は <code>valueDate</code> の後ろに配置する順序規約になっており、要素の出現順が逆になっている。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>PointValue</code>（<code>fpml-fx-5-12.xsd:8</code>）は <code>1</code> または <code>0.0*1</code> のパターンを許容するため、EUR/USD の <code>0.0001</code> は XSD 上有効な値です。">
+            <span class="quiz-option-label">D</span>
+            <span><code>pointValue</code> に小数 <code>0.0001</code> を指定しているが、<code>PointValue</code> 型は整数 pips 値しか許容しない。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q4: XSD vs Business Rule Boundary - forwardPoints units & fx-3 (Correct: C) -->
+      <article class="quiz-card" data-quiz-id="l04-q4" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q4</span>
+          <span class="quiz-type-tag">仕様レビュー（XSD 検証 vs 業務ルール境界）</span>
+        </div>
+        <p class="quiz-prompt">
+          USD/JPY 3M Forward の <code>exchangeRate</code> に、<strong><code>&lt;rate&gt;148.80&lt;/rate&gt;</code></strong>・<strong><code>&lt;spotRate&gt;150.00&lt;/spotRate&gt;</code></strong>・<strong><code>&lt;forwardPoints&gt;-120&lt;/forwardPoints&gt;</code></strong>・<strong><code>&lt;pointValue&gt;0.01&lt;/pointValue&gt;</code></strong> と出力されていた。この XML に対する XSD 検証結果と FpML 業務ルール上の判断として正しいものはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>forwardPoints</code> の型は <code>xsd:decimal</code> であり負の整数 <code>-120</code> も有効な十進数のため、XSD 検証ではエラーになりません。">
+            <span class="quiz-option-label">A</span>
+            <span><code>forwardPoints</code> に負の整数 <code>-120</code> が入っているため、XSD 検証の段階でデータ型エラーとなる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="FpML 5.12 の仕様（<code>fpml-fx-5-12.xsd:147</code>・<code>invalid-fx-3-01.xml</code>）では <code>forwardPoints</code> 自体がレート単位であり、<code>pointValue</code> を乗じる式ではなく <i>R</i> = <i>R</i><sub>spot</sub> + <i>P</i><sub>fwd</sub> で整合させます。">
+            <span class="quiz-option-label">B</span>
+            <span><code>pointValue</code> が <code>0.01</code> と明示されているため、<code>150.00 + (-120 &times; 0.01) = 148.80</code> として FpML 業務ルール上も正常である。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>forwardPoints</code> は <code>xsd:decimal</code> のため <strong>XSD 検証は通過します</strong>。しかし FpML 5.12 の業務ルール（<code>fx-3</code> / <code>fx-30</code>）では <i>R</i> = <i>R</i><sub>spot</sub> + <i>P</i><sub>fwd</sub>（レート単位）が前提のため、<code>-120</code> ではなく <code>-1.20</code> とすべき不備としてアプリ・業務ルール層で検知する必要があります。">
+            <span class="quiz-option-label">C</span>
+            <span>型・構造は有効なため XSD 検証は通過するが、<code>rate = spotRate + forwardPoints</code> に反する単位誤り（<code>-1.20</code> が正）として業務ルール層で検知すべきである。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>pointValue</code> は <code>forwardPoints</code> がある場合に任意で併記できる補助要素であり、JPY 系の <code>0.01</code> は XSD 準拠です（<code>fx-ex29</code> でも <code>pointValue</code> を使用）。">
+            <span class="quiz-option-label">D</span>
+            <span><code>forwardPoints</code> と <code>pointValue</code> は排他関係にあるため、両方を同時に記述した時点で XSD 検証エラーとなる。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q5: XML Builder Exercise -->
+      <article class="quiz-card" data-quiz-id="l04-q5" data-quiz-type="builder"
+        data-explanation-correct="5 つのスロットすべてが FpML 5.12 XSD（<code>FxCoreDetails.model</code>・<code>FxFlexibleForward</code>）の定義と整合しています。Split Value Date の 2 要素ペア、<code>executionPeriodDates</code> の必須 <code>id</code> 属性、<code>putCurrency</code> / <code>callCurrency</code> の方向、および <code>forwardRate</code> 直下の <code>quoteBasis</code> が設計上のポイントです。"
+        data-explanation-incorrect="Split Value Date 用の受渡日要素名、<code>fxFlexibleForward</code> における買い手視点の売通貨・買通貨、<code>executionPeriodDates</code> の必須属性、および <code>forwardRate</code> の <code>quoteBasis</code> を第 3〜4 節の定義と照らし合わせて確認してください。">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q5</span>
+          <span class="quiz-type-tag">XML 組み立て演習</span>
+        </div>
+        <p class="quiz-prompt">
+          前半は USD/JPY の Split Value Date 取引（<code>fxSingleLeg</code> 抜粋）、後半は顧客（<code>clientCorp</code>）が USD を売って EUR を買う（1 EUR = 1.0850 USD）Window Forward（<code>fxFlexibleForward</code> 抜粋）である。XSD 準拠かつ経済条件に一致するよう 5 つの空欄を選択してください。
+        </p>
+
+        <div class="builder-xml">
+          &lt;!-- 1. fxSingleLeg: Split Value Date 抜粋 --&gt;<br>
+          &lt;dealtCurrency&gt;<select class="builder-select" data-answer="ExchangedCurrency1" data-slot-label="空欄1 (通貨1金額固定の dealtCurrency 値)" aria-label="空欄1 通貨1金額固定の dealtCurrency 値"><option value="">-- 選択 --</option><option value="USD">USD</option><option value="ExchangedCurrency1">ExchangedCurrency1</option><option value="Currency1">Currency1</option></select>&lt;/dealtCurrency&gt;<br>
+          &lt;currency1ValueDate&gt;2027-01-05&lt;/currency1ValueDate&gt;<br>
+          &lt;<select class="builder-select" data-answer="currency2ValueDate" data-slot-label="空欄2 (Split Value Date の通貨2受渡日要素)" aria-label="空欄2 Split Value Date の通貨2受渡日要素"><option value="">-- 選択 --</option><option value="valueDate">valueDate</option><option value="currency2ValueDate">currency2ValueDate</option><option value="settlementDate">settlementDate</option></select>&gt;2027-01-06&lt;/...&gt;<br>
+          <br>
+          &lt;!-- 2. fxFlexibleForward: 顧客が USD 売り・EUR 買い、1 EUR = 1.0850 USD --&gt;<br>
+          &lt;buyerPartyReference href="clientCorp" /&gt;<br>
+          &lt;sellerPartyReference href="bankA" /&gt;<br>
+          &lt;<select class="builder-select" data-answer="putCurrency" data-slot-label="空欄3 (買い手が売る USD の要素名)" aria-label="空欄3 買い手が売る USD の要素名"><option value="">-- 選択 --</option><option value="putCurrency">putCurrency</option><option value="callCurrency">callCurrency</option><option value="putCurrencyAmount">putCurrencyAmount</option></select>&gt;USD&lt;/...&gt;<br>
+          &lt;callCurrency&gt;EUR&lt;/callCurrency&gt;<br>
+          ...<br>
+          &lt;executionPeriodDates <select class="builder-select" data-answer="id" data-slot-label="空欄4 (executionPeriodDates の必須属性)" aria-label="空欄4 executionPeriodDates の必須属性"><option value="">-- 選択 --</option><option value="href">href</option><option value="id">id</option><option value="name">name</option></select>="windowPeriod1"&gt;<br>
+          &nbsp;&nbsp;&lt;startDate&gt;2027-01-04&lt;/startDate&gt;&lt;expiryDate&gt;2027-03-31&lt;/expiryDate&gt;...<br>
+          &lt;/executionPeriodDates&gt;<br>
+          ...<br>
+          &lt;forwardRate&gt;<br>
+          &nbsp;&nbsp;&lt;currency1&gt;EUR&lt;/currency1&gt;&lt;currency2&gt;USD&lt;/currency2&gt;<br>
+          &nbsp;&nbsp;&lt;quoteBasis&gt;<select class="builder-select" data-answer="Currency2PerCurrency1" data-slot-label="空欄5 (1 EUR = 1.0850 USD の quoteBasis)" aria-label="空欄5 1 EUR = 1.0850 USD の quoteBasis"><option value="">-- 選択 --</option><option value="Currency1PerCurrency2">Currency1PerCurrency2</option><option value="Currency2PerCurrency1">Currency2PerCurrency1</option><option value="PutCurrencyPerCallCurrency">PutCurrencyPerCallCurrency</option></select>&lt;/quoteBasis&gt;<br>
+          &nbsp;&nbsp;&lt;rate&gt;1.0850&lt;/rate&gt;<br>
+          &lt;/forwardRate&gt;
+        </div>
+
+        <div class="builder-actions">
+          <button type="button" class="btn btn-primary builder-check">解答を判定する</button>
+          <button type="button" class="btn btn-secondary builder-reset">やり直す</button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+    </section>
+
+    <section class="source-box" aria-label="推奨一次ソース">
+      <h2>推奨一次ソース（確認先）</h2>
+      <ul>
+        <li><strong>ワークスペース XSD（一次根拠）</strong>:
+          <code>confirmation-5-12_xml/confirmation/fpml-fx-5-12.xsd</code>（<code>PointValue</code> :8、<code>CrossRate</code> :18、<code>ExchangeRate</code> :123、<code>FxFlexibleForward</code> :587、<code>FxFlexibleForwardExecutionPeriod</code> :657、<code>FxFlexibleForwardRate</code> :677、<code>FxSingleLeg</code> :1037、<code>fxFlexibleForward</code> :1455、<code>fxSingleLeg</code> :1470、<code>FxCoreDetails.model</code> :1546、<code>FxTenor.model</code> :1627、<code>PutCallCurrency.model</code> :1651）、
+          <code>fpml-shared-5-12.xsd</code>（<code>Product</code> :3234、<code>QuotedCurrencyPair</code> :3284、<code>Product.model</code> :4695）、および
+          <code>fpml-enum-5-12.xsd</code>（<code>DealtCurrencyEnum</code> :719、<code>FxTenorPeriodEnum</code> :2126、<code>QuoteBasisEnum</code> :3399）。</li>
+        <li><strong>ワークスペース公式サンプル XML</strong>:
+          <code>confirmation-5-12_xml/confirmation/products/fx-derivatives/fx-ex01-fx-spot.xml</code>（FX Spot 最小構成）、
+          <code>fx-ex02-spot-cross-w-side-rates.xml</code>（Cross 通貨と <code>crossRate</code>）、
+          <code>fx-ex03-fx-fwd.xml</code>（<code>spotRate</code>＋<code>forwardPoints</code>）、
+          <code>fx-ex05-fx-fwd-w-ssi.xml</code>（<code>pointValue</code> 併記例）、
+          <code>fx-ex06-fx-fwd-w-splits.xml</code>（<code>splitSettlement</code>）、
+          <code>fx-ex27-flexible-term-forward.xml</code>（<code>fxFlexibleForward</code>）、
+          <code>fx-ex29-fx-swap-with-multiple-identifiers.xml</code>（<code>dealtCurrency</code>・<code>tenorPeriod</code>・<code>pointValue</code>）。</li>
+        <li><strong>違反ルール参照用テストケース（正当例としては引用不可）</strong>:
+          <code>validation/invalid-testcases/invalid-fx-3-01.xml</code>・<code>invalid-fx-30-01.xml</code>（<code>rate = spotRate + forwardPoints</code> 違反）、
+          <code>invalid-fx-18-01.xml</code>（支払・受取方向同一）、
+          <code>invalid-fx-19-01.xml</code>・<code>invalid-fx-27-01.xml</code>（同一通貨ペア）、
+          <code>invalid-fx-20-01.xml</code>（Split Value Date の同日指定）、
+          <code>invalid-fx-39-01.xml</code>・<code>39-02.xml</code>（<code>valueDate</code> &le; <code>tradeDate</code>）、
+          <code>invalid-fx-54a-01.xml</code>・<code>54b-01.xml</code>・<code>55-01.xml</code>（<code>crossRate</code> 通貨ペア不整合）。</li>
+        <li><strong>関連リファレンス</strong>:
+          <a href="../reference/glossary.html">用語・XSD グロッサリ（L04 更新済み）</a> /
+          <a href="../reference/fx-xml-patterns.html">FX 最小有効 XML テンプレート集（P06〜P08 追記済み）</a> /
+          <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a></li>
+      </ul>
+    </section>
+
+    <section class="followup-box" aria-label="質問の案内">
+      <h2>疑問点があればエージェントに質問してください</h2>
+      <p>
+        「Value Today（当日決済）や Tom/Next 取引を社内 Schematron でどう扱うべきか」「EUR/JPY の Cross 取引をフロントで EUR/USD と USD/JPY の 2 本の B2B 取引へ自動分解する場合の FpML 配信構成はどうするか」「Window Forward の期中 Drawdown を親取引の <code>termination</code> と子 <code>fxSingleLeg</code> のどちらで下流へ流すべきか」など、気になる点があればそのままチャットで質問してください。次は L05（NDF と Disruption Fallback）へ進みます。
+      </p>
+    </section>
+
+    <footer class="lesson-footer">
+      <div class="lesson-pager">
+        <a href="0003-references-dates-and-settlement.html">&larr; 前へ: L03 参照構造・日付慣行・決済情報</a>
+        <span>次へ: L05 NDF（Non-Deliverable Forward）と Disruption Fallback（準備予定）</span>
+      </div>
+      <div class="site-disclaimer">
+        <p><strong>免責事項 (Disclaimer)</strong>: 本ドキュメントは個人の学習・研究目的でAIエージェント（Google Gemini）を用いて生成された私的な資料であり、「現状有姿（AS IS）」で提供されます。作成者は記載内容の正確性・完全性・最新性を保証せず、金融取引・法務・投資等の専門的助言を提供するものではありません。本情報の利用により生じたいかなる損害についても、作成者は一切の責任を負いません。</p>
+      </div>
+    </footer>
+  </main>
+
+  <script src="../assets/quiz.js"></script>
+</body>
+</html>

@@ -12,7 +12,7 @@
       <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
       <div class="site-nav-links">
         <a href="../lessons/index.html">レッスン一覧</a>
-        <a href="../lessons/0003-references-dates-and-settlement.html">最新: L03</a>
+        <a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">最新: L04</a>
         <a href="glossary.html" class="active">用語・XSD グロッサリ</a>
         <a href="lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
         <a href="fx-xml-patterns.html">FX XML テンプレート集</a>
@@ -24,7 +24,7 @@
     <header class="lesson-header">
       <div class="lesson-meta">
         <span class="badge badge-ref">Reference 01</span>
-        <span class="badge badge-time">最終更新: L03 時点</span>
+        <span class="badge badge-time">最終更新: L04 時点</span>
       </div>
       <h1>FX / ISDA 業務語 &harr; FpML 5.12 要素・型グロッサリ</h1>
       <p class="lesson-subtitle">レッスンの進行に合わせて追記される、業務概念と FpML 5.12 Confirmation View XSD 定義の対照クイックリファレンス</p>
@@ -284,13 +284,55 @@
             <td>同一法人内のデスク・ブック間取引は、同一 <code>party</code>（自社 LEI）＋異なる House <code>accountReference</code> で表現するのが法的実体に忠実。顧客取引との紐付けには <code>linkedTrade</code> を使い、外部送金防止のため内部取引には外部 SSI を載せず <code>settlementInformation</code> を省略する。</td>
             <td><a href="../lessons/0003-references-dates-and-settlement.html">L03</a></td>
           </tr>
+          <tr>
+            <td>FX 商品</td>
+            <td><code>fxSingleLeg</code><br>(<code>FxSingleLeg</code> / <code>FxCoreDetails.model</code>)</td>
+            <td><code>fpml-fx-5-12.xsd:1470</code><br><code>:1037</code>, <code>:1546</code></td>
+            <td>FX Spot と FX Forward 共通の商品要素。<code>exchangedCurrency1</code> / <code>2</code>・任意 <code>dealtCurrency</code>・任意 <code>FxTenor.model</code>・<code>valueDate</code>（または Split Value Date）・<code>exchangeRate</code> の順で構成。Spot と Forward の区別は <code>productType</code>・テナー・<code>forwardPoints</code>・営業日差で判定する。</td>
+            <td><a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">L04</a></td>
+          </tr>
+          <tr>
+            <td>FX 属性</td>
+            <td><code>dealtCurrency</code> / <code>FxTenor.model</code></td>
+            <td><code>fpml-enum-5-12.xsd:719, 2126</code><br><code>fpml-fx-5-12.xsd:1627</code></td>
+            <td><code>dealtCurrency</code> は金額固定側の通貨（<code>ExchangedCurrency1</code> / <code>ExchangedCurrency2</code>）。<code>FxTenor.model</code> は <code>tenorName</code>（<code>Spot</code>・<code>Today</code>・<code>Broken</code> 等）と <code>tenorPeriod</code>（<code>1M</code>・<code>3M</code> 等）の <code>xsd:choice</code>。</td>
+            <td><a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">L04</a></td>
+          </tr>
+          <tr>
+            <td>FX 受渡日</td>
+            <td><code>currency1ValueDate</code> / <code>currency2ValueDate</code><br>(Split Value Date)</td>
+            <td><code>fpml-fx-5-12.xsd:1569</code><br><code>:1574</code></td>
+            <td>通貨 1 と通貨 2 で受渡日が異なる取引に使用。<code>valueDate</code> とは <code>xsd:choice</code> で排他かつ 2 要素ペアで必須。同日指定は XSD を通過するが業務ルール <code>fx-20</code> 違反。口座分割の <code>splitSettlement</code> とは別概念。</td>
+            <td><a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">L04</a></td>
+          </tr>
+          <tr>
+            <td>FX レート</td>
+            <td><code>ExchangeRate</code> / <code>QuotedCurrencyPair</code> / <code>QuoteBasisEnum</code> / <code>PointValue</code></td>
+            <td><code>fpml-fx-5-12.xsd:8, 123</code><br><code>fpml-shared-5-12.xsd:3284</code><br><code>fpml-enum-5-12.xsd:3399</code></td>
+            <td><code>quoteBasis</code>（<code>Currency2PerCurrency1</code> / <code>Currency1PerCurrency2</code>）と <code>rate</code> が必須。<code>forwardPoints</code> は <code>spotRate</code> が先行必須、<code>pointValue</code> は <code>forwardPoints</code> が先行必須。<code>forwardPoints</code> は pips 整数ではなくレート単位の小数で <i>R</i> = <i>R</i><sub>spot</sub> + <i>P</i><sub>fwd</sub>（業務ルール <code>fx-3</code>）。</td>
+            <td><a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">L04</a></td>
+          </tr>
+          <tr>
+            <td>FX レート</td>
+            <td><code>crossRate</code> (<code>CrossRate</code> / Side Rate)</td>
+            <td><code>fpml-fx-5-12.xsd:18</code></td>
+            <td>非ドルクロス取引（EUR/JPY 等）の仲介通貨（通常 USD）経由レートを複数保持する要素。<code>QuotedCurrencyPair</code> を直接継承し <code>rate</code> と任意の <code>spotRate</code>・<code>forwardPoints</code> を持つ。仲介通貨の共通性・通貨整合性は業務ルール（<code>fx-54a</code>〜<code>55</code>）で検査。</td>
+            <td><a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">L04</a></td>
+          </tr>
+          <tr>
+            <td>FX 商品</td>
+            <td><code>fxFlexibleForward</code><br>(<code>FxFlexibleForward</code> / Window Forward)</td>
+            <td><code>fpml-fx-5-12.xsd:1455</code><br><code>:587, :657, :677</code></td>
+            <td>期間選択型フォワード（Window Forward）。<code>BuyerSeller.model</code>＋<code>PutCallCurrency.model</code>・<code>notionalAmount</code>・<code>executionPeriodDates</code>（<code>id</code> 属性必須）・<code>forwardRate</code>（<code>QuotedCurrencyPair</code> 直接継承）で構成。実務では親枠と期中 Drawdown 子取引（<code>fxSingleLeg</code>）で管理する。</td>
+            <td><a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">L04</a></td>
+          </tr>
         </tbody>
       </table>
     </div>
 
     <footer class="lesson-footer">
       <div class="lesson-pager">
-        <a href="../lessons/0003-references-dates-and-settlement.html">&larr; L03 参照構造・日付慣行・決済情報へ戻る</a>
+        <a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">&larr; L04 FX Spot / Forward と Split・Flexible Forward へ戻る</a>
         <a href="fx-xml-patterns.html">FX XML テンプレート集を見る &rarr;</a>
       </div>
       <div class="site-disclaimer">
