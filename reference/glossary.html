@@ -288,7 +288,7 @@
             <td>FX 商品</td>
             <td><code>fxSingleLeg</code><br>(<code>FxSingleLeg</code> / <code>FxCoreDetails.model</code>)</td>
             <td><code>fpml-fx-5-12.xsd:1470</code><br><code>:1037</code>, <code>:1546</code></td>
-            <td>FX Spot と FX Forward 共通の商品要素。<code>exchangedCurrency1</code> / <code>2</code>・任意 <code>dealtCurrency</code>・任意 <code>FxTenor.model</code>・<code>valueDate</code>（または Split Value Date）・<code>exchangeRate</code> の順で構成。Spot と Forward の区別は <code>productType</code>・テナー・<code>forwardPoints</code>・営業日差で判定する。</td>
+            <td>FX Spot と FX Forward 共通の商品要素。<code>exchangedCurrency1</code> / <code>2</code>・省略可能な <code>dealtCurrency</code>・省略可能な <code>FxTenor.model</code>・<code>valueDate</code>（または Split Value Date）・<code>exchangeRate</code> の順で構成。Spot と Forward の区別は <code>productType</code>・テナー・<code>forwardPoints</code>・営業日差で判定する。</td>
             <td><a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">L04</a></td>
           </tr>
           <tr>
@@ -316,7 +316,7 @@
             <td>FX レート</td>
             <td><code>crossRate</code> (<code>CrossRate</code> / Side Rate)</td>
             <td><code>fpml-fx-5-12.xsd:18</code></td>
-            <td>非ドルクロス取引（EUR/JPY 等）の仲介通貨（通常 USD）経由レートを複数保持する要素。<code>QuotedCurrencyPair</code> を直接継承し <code>rate</code> と任意の <code>spotRate</code>・<code>forwardPoints</code> を持つ。仲介通貨の共通性・通貨整合性は業務ルール（<code>fx-54a</code>〜<code>55</code>）で検査。</td>
+            <td>非ドルクロス取引（EUR/JPY 等）の仲介通貨（通常 USD）経由レートを複数保持する要素。<code>QuotedCurrencyPair</code> を直接継承し <code>rate</code> と省略可能な <code>spotRate</code>・<code>forwardPoints</code> を持つ。仲介通貨の共通性・通貨整合性は業務ルール（<code>fx-54a</code>〜<code>55</code>）で検査。</td>
             <td><a href="../lessons/0004-fx-spot-forward-split-and-flexible-forward.html">L04</a></td>
           </tr>
           <tr>

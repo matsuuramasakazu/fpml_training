@@ -95,7 +95,7 @@
       <div class="callout callout-note">
         <div class="callout-title">ルート要素と必須属性 <code>fpmlVersion</code></div>
         <p>
-          FpML 5.x では、旧 4.x のような <code>&lt;FpML&gt;</code> ラッパーを使わず、<code>&lt;requestConfirmation&gt;</code> や <code>&lt;executionAdvice&gt;</code> などの<strong>メッセージ名が直接 XML ルート要素</strong>になります。すべてのメッセージと文書は抽象型 <code>Document</code>（<span class="xsd-ref">fpml-doc-5-12.xsd:357</span>）を継承しており、<code>VersionAttributes.atts</code>（<span class="xsd-ref">fpml-doc-5-12.xsd:1835</span>）により属性 <code>fpmlVersion="5-12"</code>（正規表現 <code>5-(0|[1-9][0-9]{0,2})</code>、ハイフン区切り）が必須です。なお、処理意図を持たずに取引データだけを格納する場合は <code>dataDocument</code>（<span class="xsd-ref">fpml-main-5-12.xsd:52</span>）が使われます。
+          FpML 5.12 では、<code>&lt;requestConfirmation&gt;</code> や <code>&lt;executionAdvice&gt;</code> などの<strong>メッセージ名が直接 XML ルート要素</strong>になります。すべてのメッセージと文書は抽象型 <code>Document</code>（<span class="xsd-ref">fpml-doc-5-12.xsd:357</span>）を継承しており、<code>VersionAttributes.atts</code>（<span class="xsd-ref">fpml-doc-5-12.xsd:1835</span>）により属性 <code>fpmlVersion="5-12"</code>（正規表現 <code>5-(0|[1-9][0-9]{0,2})</code>、ハイフン区切り）が必須です。なお、処理意図を持たずに取引データだけを格納する場合は <code>dataDocument</code>（<span class="xsd-ref">fpml-main-5-12.xsd:52</span>）が使われます。
         </p>
       </div>
     </section>

@@ -36,7 +36,7 @@
     <section class="objectives-box" aria-label="到達目標">
       <h2>このレッスンの到達目標</h2>
       <ul>
-        <li><code>fxSingleLeg</code>（<code>FxSingleLeg</code> / <code>FxCoreDetails.model</code>）の必須・任意要素の順序、<code>dealtCurrency</code>・<code>FxTenor.model</code> の役割、および XSD 上は同一要素である Spot と Forward を実務上どう識別するかを設計できる。</li>
+        <li><code>fxSingleLeg</code>（<code>FxSingleLeg</code> / <code>FxCoreDetails.model</code>）の必須・省略可能（<code>minOccurs="0"</code>）要素の順序、<code>dealtCurrency</code>・<code>FxTenor.model</code> の役割、および XSD 上は同一要素である Spot と Forward を実務上どう識別するかを設計できる。</li>
         <li><code>ExchangeRate</code> の構造（<code>quotedCurrencyPair</code> / <code>quoteBasis</code>、<code>spotRate</code> &rarr; <code>forwardPoints</code> &rarr; <code>pointValue</code> の入れ子制約、および <code>crossRate</code>）を理解し、クロスカレンシー取引の Side Rate 管理とレート整合性チェックを設計できる。</li>
         <li>Split Value Date（<code>currency1ValueDate</code> / <code>currency2ValueDate</code>）と Split Settlement（<code>splitSettlement</code>）の違いを整理し、Window Forward（<code>fxFlexibleForward</code>）のモデル構造と Booking 単位（親枠＋子実行取引）を設計できる。</li>
       </ul>
@@ -55,7 +55,7 @@
 
           <!-- Product.model -->
           <rect x="26" y="46" width="808" height="36" rx="5" fill="#f1f5f9" stroke="#cbd5e1" stroke-dasharray="4 2"/>
-          <text x="38" y="68" font-size="11" font-family="monospace" fill="#475569">0. Product.model (任意, fpml-shared:4695): primaryAssetClass / secondaryAssetClass / productType / productId</text>
+          <text x="38" y="68" font-size="11" font-family="monospace" fill="#475569">0. Product.model (省略可, fpml-shared:4695): primaryAssetClass / secondaryAssetClass / productType / productId</text>
 
           <!-- Row 1: exchangedCurrency1 & 2 -->
           <rect x="26" y="92" width="394" height="44" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
@@ -68,11 +68,11 @@
 
           <!-- Row 2: dealtCurrency & FxTenor.model -->
           <rect x="26" y="146" width="394" height="38" rx="5" fill="#ffffff" stroke="#94a3b8"/>
-          <text x="38" y="164" font-size="11" font-family="monospace" fill="#0f172a">3. &lt;dealtCurrency&gt; [任意, 0..1]</text>
+          <text x="38" y="164" font-size="11" font-family="monospace" fill="#0f172a">3. &lt;dealtCurrency&gt; [省略可, 0..1]</text>
           <text x="38" y="178" font-size="10" fill="#475569">ExchangedCurrency1 | ExchangedCurrency2</text>
 
           <rect x="440" y="146" width="394" height="38" rx="5" fill="#ffffff" stroke="#94a3b8"/>
-          <text x="452" y="164" font-size="11" font-family="monospace" fill="#0f172a">4. FxTenor.model [任意, xsd:choice]</text>
+          <text x="452" y="164" font-size="11" font-family="monospace" fill="#0f172a">4. FxTenor.model [省略可, xsd:choice]</text>
           <text x="452" y="178" font-size="10" fill="#475569">&lt;tenorName&gt; (Spot/Today等) | &lt;tenorPeriod&gt; (1M/3M等)</text>
 
           <!-- Row 3: Value Date choice -->
@@ -116,7 +116,7 @@
           </thead>
           <tbody>
             <tr>
-              <td><strong>1. <code>productType</code></strong><br>(<code>Product.model</code>, 任意)</td>
+              <td><strong>1. <code>productType</code></strong><br>(<code>Product.model</code>, 省略可)</td>
               <td><code>ForeignExchange:Spot</code>（または自社スキーム値）</td>
               <td><code>ForeignExchange:Forward</code></td>
               <td><code>fxSingleLeg</code> 先頭（<code>exchangedCurrency1</code> の前）に配置可能。社内 <code>executionAdvice</code> での明示分類に適する。</td>
@@ -125,7 +125,7 @@
               <td><strong>2. <code>FxTenor.model</code></strong><br>(<code>tenorName</code> / <code>tenorPeriod</code>)</td>
               <td><code>tenorName</code> = <code>Spot</code>（または <code>Today</code> / <code>Tomorrow</code>）</td>
               <td><code>tenorPeriod</code> = <code>1M</code>・<code>3M</code> 等、端数日は <code>tenorName</code> = <code>Broken</code></td>
-              <td>任意要素のため対外メッセージでは省略され得る。社内配信での標準付与を規約化すると分類が安定する。</td>
+              <td>省略可能要素のため対外メッセージでは省略され得る。社内配信での標準付与を規約化すると分類が安定する。</td>
             </tr>
             <tr>
               <td><strong>3. <code>exchangeRate</code> の内訳</strong><br>(<code>spotRate</code> / <code>forwardPoints</code>)</td>
@@ -199,7 +199,27 @@
 
       <h3>2.2 <code>spotRate</code>・<code>forwardPoints</code>・<code>pointValue</code> の入れ子制約と単位</h3>
       <p>
-        <code>ExchangeRate</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:123</span>）では、<code>rate</code> の後に <strong>2 段階に入れ子になった任意 <code>xsd:sequence</code></strong> が定義されています。
+        <code>ExchangeRate</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:123</span>）では、<code>rate</code> の後ろに、次のように <code>minOccurs="0"</code>（塊ごと省略可能）を付けた <code>&lt;xsd:sequence&gt;</code> が 2 段階に入れ子で定義されています。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>ExchangeRate 内の入れ子構造（fpml-fx-5-12.xsd:139-158 抜粋）</span>
+          <span class="code-status-ok">XSD Definition</span>
+        </div>
+<pre><code><span class="xml-comment">&lt;!-- 外側の &lt;xsd:sequence minOccurs="0"&gt;：spotRate 以降の塊ごと省略可能 --&gt;</span>
+<span class="xml-tag">&lt;xsd:sequence</span> <span class="xml-attr">minOccurs</span>=<span class="xml-val">"0"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;xsd:element</span> <span class="xml-attr">name</span>=<span class="xml-val">"spotRate"</span> <span class="xml-attr">type</span>=<span class="xml-val">"PositiveDecimal"</span> <span class="xml-tag">/&gt;</span>  <span class="xml-comment">&lt;!-- この塊を書くなら先頭に必須 --&gt;</span>
+  <span class="xml-comment">&lt;!-- 内側の &lt;xsd:sequence minOccurs="0"&gt;：forwardPoints 以降の塊ごと省略可能 --&gt;</span>
+  <span class="xml-tag">&lt;xsd:sequence</span> <span class="xml-attr">minOccurs</span>=<span class="xml-val">"0"</span><span class="xml-tag">&gt;</span>
+    <span class="xml-tag">&lt;xsd:element</span> <span class="xml-attr">name</span>=<span class="xml-val">"forwardPoints"</span> <span class="xml-attr">type</span>=<span class="xml-val">"xsd:decimal"</span> <span class="xml-tag">/&gt;</span>  <span class="xml-comment">&lt;!-- 内側を書くなら先頭に必須 --&gt;</span>
+    <span class="xml-tag">&lt;xsd:element</span> <span class="xml-attr">name</span>=<span class="xml-val">"pointValue"</span> <span class="xml-attr">type</span>=<span class="xml-val">"PointValue"</span> <span class="xml-attr">minOccurs</span>=<span class="xml-val">"0"</span> <span class="xml-tag">/&gt;</span>
+  <span class="xml-tag">&lt;/xsd:sequence&gt;</span>
+<span class="xml-tag">&lt;/xsd:sequence&gt;</span></code></pre>
+      </div>
+
+      <p>
+        このため、<code>spotRate</code>・<code>forwardPoints</code>・<code>pointValue</code> の 3 要素で XSD 上許される組み合わせは、<strong>(1) すべて省略</strong>、<strong>(2) <code>spotRate</code> のみ</strong>、<strong>(3) <code>spotRate</code> ＋ <code>forwardPoints</code></strong>、<strong>(4) 3 要素すべて</strong> の 4 パターンに限られます（前段の要素を飛ばして後段だけを書くことはできません）。
       </p>
 
       <div class="table-wrap">
@@ -208,7 +228,7 @@
             <tr>
               <th>出現順</th>
               <th>要素名 / 型</th>
-              <th>多重度（親ブロック内）</th>
+              <th>必須 / 省略可（出現条件）</th>
               <th>XSD 構造制約と業務ルール上の注意点</th>
             </tr>
           </thead>
@@ -228,26 +248,26 @@
             <tr>
               <td>3</td>
               <td><code>spotRate</code> (<code>PositiveDecimal</code>)</td>
-              <td>任意ブロック内の必須 (1)</td>
-              <td><code>forwardPoints</code> を記載する場合、先に <code>spotRate</code> を必ず記載する必要がある。</td>
+              <td>省略可 (0..1)<br><small>※<code>forwardPoints</code> を書く場合は必須</small></td>
+              <td>FX Spot では通常省略。FX Forward で <code>forwardPoints</code> を載せる場合は、必ず先に <code>spotRate</code> を記載する。</td>
             </tr>
             <tr>
               <td>4</td>
               <td><code>forwardPoints</code> (<code>xsd:decimal</code>)</td>
-              <td>内側の任意ブロック内の必須 (1)</td>
+              <td>条件付き省略可 (0..1)<br><small>※<code>spotRate</code> がある場合のみ記述可／<code>pointValue</code> を書く場合は必須</small></td>
               <td><strong>負数可</strong>（ディスカウント時）。<strong><code>spotRate</code> なしで単独記述すると XSD 違反</strong>。単位は pips 整数ではなく<strong>レート単位の小数</strong>（業務ルール <code>fx-3</code> / <code>fx-30</code>：<i>R</i> = <i>R</i><sub>spot</sub> + <i>P</i><sub>fwd</sub>）。</td>
             </tr>
             <tr>
               <td>5</td>
               <td><code>pointValue</code> (<code>PointValue</code>, <span class="xsd-ref">fpml-fx-5-12.xsd:8</span>)</td>
-              <td><code>forwardPoints</code> ブロック内の任意 (0..1)</td>
+              <td>条件付き省略可 (0..1)<br><small>※<code>forwardPoints</code> がある場合のみ記述可</small></td>
               <td>正規表現 <code>1</code> または <code>0.0*1</code> に制限（例：EUR/USD は <code>0.0001</code>、JPY クロスは <code>0.01</code>）。<strong><code>forwardPoints</code> なしで記述すると XSD 違反</strong>。</td>
             </tr>
             <tr>
               <td>6</td>
               <td><code>crossRate</code> (<code>CrossRate</code>, <span class="xsd-ref">fpml-fx-5-12.xsd:18</span>)</td>
-              <td>任意・複数 (0..&infin;)</td>
-              <td><code>QuotedCurrencyPair</code> を直接継承し、<code>rate</code>（必須）および任意の <code>spotRate</code>・<code>forwardPoints</code> を持つ。</td>
+              <td>省略可・複数 (0..&infin;)</td>
+              <td><code>QuotedCurrencyPair</code> を直接継承し、<code>rate</code>（必須）および省略可能な <code>spotRate</code>・<code>forwardPoints</code> を持つ。</td>
             </tr>
           </tbody>
         </table>
@@ -262,13 +282,13 @@
 
       <h3>2.3 クロスカレンシー取引の Side Rate 管理（<code>crossRate</code>）</h3>
       <p>
-        EUR/JPY や GBP/EUR のような非ドル通貨ペア（Cross Currency）を約定した場合、フロントオフィスでは対 USD の 2 本のレッグ（Side Rates：例 EUR/USD と USD/JPY）に分解してリスク管理・ポジション集計・デスク間 PnL 帰属を行います。FpML 4.x では固定的な <code>sideRates</code> 構造を使っていましたが、FpML 5.1 で複数本を柔軟に保持できる <code>crossRate</code>（型 <code>CrossRate</code>、<span class="xsd-ref">fpml-fx-5-12.xsd:18</span>）へ刷新されました（公式サンプル <code>fx-ex02-spot-cross-w-side-rates.xml</code>）。
+        EUR/JPY や GBP/EUR のような非ドル通貨ペア（Cross Currency）を約定した場合、フロントオフィスでは対 USD の 2 本のレッグ（Side Rates：例 EUR/USD と USD/JPY）に分解してリスク管理・ポジション集計・デスク間 PnL 帰属を行います。FpML 5.12 では、これらの経由レートを <code>exchangeRate</code> 配下に複数配置できる <code>crossRate</code>（型 <code>CrossRate</code>、<span class="xsd-ref">fpml-fx-5-12.xsd:18</span>、公式サンプル <code>fx-ex02-spot-cross-w-side-rates.xml</code>）で表現します。
       </p>
 
       <div class="callout callout-business">
         <div class="callout-title">フロント Booking 実務メモ: <code>crossRate</code> を使ったリスク分解と整合性検証</div>
         <ul>
-          <li><strong><code>CrossRate</code> の構造の違い</strong>: <code>CrossRate</code> は <code>QuotedCurrencyPair</code> を継承しているため、<code>&lt;quotedCurrencyPair&gt;</code> ラッパーを置かず、<code>&lt;crossRate&gt;</code> 直下に <code>currency1</code> &rarr; <code>currency2</code> &rarr; <code>quoteBasis</code> &rarr; <code>rate</code> &rarr;（任意 <code>spotRate</code> &rarr; 任意 <code>forwardPoints</code>）の順で記述します。</li>
+          <li><strong><code>CrossRate</code> の構造の違い</strong>: <code>CrossRate</code> は <code>QuotedCurrencyPair</code> を継承しているため、<code>&lt;quotedCurrencyPair&gt;</code> ラッパーを置かず、<code>&lt;crossRate&gt;</code> 直下に <code>currency1</code> &rarr; <code>currency2</code> &rarr; <code>quoteBasis</code> &rarr; <code>rate</code> &rarr;（省略可 <code>spotRate</code> &rarr; 省略可 <code>forwardPoints</code>）の順で記述します。</li>
           <li><strong>仲介通貨と通貨ペアの整合性（業務ルール <code>fx-54a</code>〜<code>fx-55</code>）</strong>: 違反テストケース <code>invalid-fx-54a-01.xml</code>・<code>54b-01.xml</code>・<code>55-01.xml</code> が示す通り、2 本の <code>crossRate</code> は共通の仲介通貨（通常 <code>USD</code>）を共有し、残る 2 通貨が親の <code>quotedCurrencyPair</code> と一致している必要があります。また各 <code>crossRate</code> に <code>forwardPoints</code> を載せる場合は、それぞれの <code>crossRate</code> 内でも <i>R</i> = <i>R</i><sub>spot</sub> + <i>P</i><sub>fwd</sub> を満たす必要があります（<code>invalid-fx-30-01.xml</code>）。</li>
           <li><strong>公式サンプル <code>fx-ex02</code> 参照時の補足</strong>: ワークスペース同梱の <code>fx-ex02-spot-cross-w-side-rates.xml</code> は FpML 初期版の構造サンプルであり、GBP/EUR レート計算の向きに歴史的な逆転が含まれています（2019 年版のテストケース <code>invalid-fx-54a</code> 系では <code>1.2495 / 1.113747407 = 1.121888134</code> へ修正されています）。本番設計では下記の例1のように、各レッグの <code>quoteBasis</code> に沿ったクロス乗除算と All-in レートが一致することを検証してください。</li>
         </ul>
@@ -513,17 +533,17 @@
             <tr>
               <td><strong>想定元本</strong></td>
               <td>両通貨の <code>paymentAmount</code> をそれぞれ必須記述</td>
-              <td><code>notionalAmount</code>（総枠、必須）、<code>minimumExecutionAmount</code>（最小分割額、任意）、<code>settlementAmount</code>（対価総額、任意）</td>
+              <td><code>notionalAmount</code>（総枠、必須）、<code>minimumExecutionAmount</code>（最小分割額、省略可）、<code>settlementAmount</code>（対価総額、省略可）</td>
             </tr>
             <tr>
               <td><strong>受渡・実行期間</strong></td>
               <td>確定日 <code>valueDate</code>（または <code>currency1ValueDate</code> / <code>currency2ValueDate</code>）</td>
-              <td><code>executionPeriodDates</code>（<code>id</code> 属性必須・<code>startDate</code>・<code>expiryDate</code>・<code>businessCenters</code>）＋ 任意の <code>earliestExecutionTime</code> / <code>latestExecutionTime</code>（ペア必須）＋ 任意の <code>settlementDateOffset</code>（<code>RelativeDateOffset</code>）＋ 任意の <code>finalSettlementDate</code></td>
+              <td><code>executionPeriodDates</code>（<code>id</code> 属性必須・<code>startDate</code>・<code>expiryDate</code>・<code>businessCenters</code>）＋ 省略可能な <code>earliestExecutionTime</code> / <code>latestExecutionTime</code>（ペア必須）＋ 省略可能な <code>settlementDateOffset</code>（<code>RelativeDateOffset</code>）＋ 省略可能な <code>finalSettlementDate</code></td>
             </tr>
             <tr>
               <td><strong>レート構造</strong></td>
               <td><code>exchangeRate</code>（内部に <code>quotedCurrencyPair</code> ラッパーあり、<code>forwardPoints</code>・<code>pointValue</code>・<code>crossRate</code> 対応）</td>
-              <td><code>forwardRate</code>（型 <code>FxFlexibleForwardRate</code> <span class="xsd-ref">:677</span>：<code>QuotedCurrencyPair</code> を直接継承し <code>currency1</code> / <code>currency2</code> / <code>quoteBasis</code> / <code>rate</code> / 任意 <code>spotRate</code> のみ）</td>
+              <td><code>forwardRate</code>（型 <code>FxFlexibleForwardRate</code> <span class="xsd-ref">:677</span>：<code>QuotedCurrencyPair</code> を直接継承し <code>currency1</code> / <code>currency2</code> / <code>quoteBasis</code> / <code>rate</code> / 省略可 <code>spotRate</code> のみ）</td>
             </tr>
             <tr>
               <td><strong>開始時手数料</strong></td>
@@ -704,7 +724,7 @@
             <span class="quiz-option-label">B</span>
             <span><code>businessCentersReference</code> の <code>href</code> が日付要素の <code>id</code> を指している誤りは、XSD 1.0 バリデータが型不一致として自動検出する。</span>
           </button>
-          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>SettlementInstruction</code>（<code>fpml-shared-5-12.xsd:3797</code>）で必須なのは <code>beneficiary</code> のみであり、<code>correspondentInformation</code> や <code>beneficiaryBank</code> は任意です。">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>SettlementInstruction</code>（<code>fpml-shared-5-12.xsd:3797</code>）で必須なのは <code>beneficiary</code> のみであり、<code>correspondentInformation</code> や <code>beneficiaryBank</code> は省略可能（<code>minOccurs=&quot;0&quot;</code>）です。">
             <span class="quiz-option-label">C</span>
             <span><code>settlementInstruction</code> では <code>correspondentInformation</code> と <code>beneficiaryBank</code> の両方を記述することが XSD 上必須である。</span>
           </button>
@@ -786,7 +806,7 @@
 <span class="xml-tag">&lt;/fxSingleLeg&gt;</span></code></pre>
         </div>
         <div class="quiz-options">
-          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>FxCoreDetails.model</code>（<code>fpml-fx-5-12.xsd:1546</code>）では <code>dealtCurrency</code> は <code>minOccurs=&quot;0&quot;</code> の任意要素であり、省略して直接 <code>tenorPeriod</code> を配置しても XSD 準拠です。">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>FxCoreDetails.model</code>（<code>fpml-fx-5-12.xsd:1546</code>）では <code>dealtCurrency</code> は <code>minOccurs=&quot;0&quot;</code> の省略可能要素であり、省略して直接 <code>tenorPeriod</code> を配置しても XSD 準拠です。">
             <span class="quiz-option-label">A</span>
             <span><code>exchangedCurrency2</code> と <code>tenorPeriod</code> の間に必須要素である <code>dealtCurrency</code> が省略されている。</span>
           </button>
@@ -828,7 +848,7 @@
             <span class="quiz-option-label">C</span>
             <span>型・構造は有効なため XSD 検証は通過するが、<code>rate = spotRate + forwardPoints</code> に反する単位誤り（<code>-1.20</code> が正）として業務ルール層で検知すべきである。</span>
           </button>
-          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>pointValue</code> は <code>forwardPoints</code> がある場合に任意で併記できる補助要素であり、JPY 系の <code>0.01</code> は XSD 準拠です（<code>fx-ex29</code> でも <code>pointValue</code> を使用）。">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>pointValue</code> は <code>forwardPoints</code> がある場合に省略可能（<code>minOccurs=&quot;0&quot;</code>）として併記できる補助要素であり、JPY 系の <code>0.01</code> は XSD 準拠です（<code>fx-ex29</code> でも <code>pointValue</code> を使用）。">
             <span class="quiz-option-label">D</span>
             <span><code>forwardPoints</code> と <code>pointValue</code> は排他関係にあるため、両方を同時に記述した時点で XSD 検証エラーとなる。</span>
           </button>
