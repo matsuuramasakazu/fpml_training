@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 02: 取引主体・口座・識別子と Booking 構造 | FpML 5.12 × FX Booking</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+  <nav class="site-nav" aria-label="サイトナビゲーション">
+    <div class="site-nav-inner">
+      <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
+      <div class="site-nav-links">
+        <a href="index.html">レッスン一覧</a>
+        <a href="0001-confirmation-view-and-message-structure.html">L01</a>
+        <a href="0002-parties-accounts-identifiers-and-booking.html" class="active">L02 取引主体・口座・識別子</a>
+        <a href="0003-references-dates-and-settlement.html">L03</a>
+        <a href="../reference/glossary.html">用語・XSD グロッサリ</a>
+        <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
+        <a href="../reference/fx-xml-patterns.html">FX XML テンプレート集</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page-container">
+    <header class="lesson-header">
+      <div class="lesson-meta">
+        <span class="badge badge-module">Module 1: Confirmation View の土台と Booking 構造</span>
+        <span class="badge badge-time">目安時間: 20〜25分</span>
+      </div>
+      <h1>Lesson 02: 取引主体・口座・識別子と Booking 構造</h1>
+      <p class="lesson-subtitle"><code>tradeHeader</code>・<code>partyTradeIdentifier</code>・<code>partyTradeInformation</code> と末尾の <code>party</code>・<code>account</code> 定義を結び付け、フロント Booking 属性（Book・Desk・Trader・Sales・USI/UTI）のマッピング設計を整理する</p>
+    </header>
+
+    <section class="objectives-box" aria-label="到達目標">
+      <h2>このレッスンの到達目標</h2>
+      <ul>
+        <li><code>Trade</code>・<code>TradeHeader</code> の要素構成と、末尾の <code>party</code>（<code>businessUnit</code>・<code>person</code> を含む）・<code>account</code> への <code>id</code> / <code>href</code> 参照構造を説明できる。</li>
+        <li><code>partyTradeIdentifier</code> における 2 パートグローバル識別子（USI / UTI）と当事者採番 ID（<code>tradeId</code> / <code>versionedTradeId</code>）の XSD 排他制約（<code>xsd:choice</code>）および共存パターンを設計できる。</li>
+        <li>Trading Book・Desk・Trader・Sales・Sales Margin といった社内 Booking 項目について、FpML 5.12 標準要素（<code>account</code>・<code>relatedBusinessUnit</code>・<code>relatedPerson</code>・<code>relatedParty</code>・<code>quote</code> 等）へのマッピングと境界設計を判断できる。</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>1. <code>Trade</code> と <code>TradeHeader</code> の全体構造</h2>
+      <p>
+        Lesson 01 で扱ったメッセージ外枠（<code>requestConfirmation</code>・<code>executionNotification</code>・<code>executionAdvice</code> 等）のボディ内で、個々の取引を表す中核要素が <code>trade</code>（型 <code>Trade</code>、<span class="xsd-ref">fpml-doc-5-12.xsd:1446</span>）です。<code>Trade</code> は商品非依存の取引メタデータである <code>tradeHeader</code>（必須）と、具体的な商品構造である <code>product</code> 置換グループ（FX では <code>fxSingleLeg</code>・<code>fxSwap</code>・<code>fxOption</code> 等、必須）を軸に構成されます。
+      </p>
+
+      <div class="diagram-box" role="img" aria-label="Trade・TradeHeader と末尾の Party・Account 間の参照関係図">
+        <svg viewBox="0 0 860 320" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:840px;margin:0 auto;">
+          <defs>
+            <marker id="arr-l02" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+            </marker>
+            <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+            </marker>
+          </defs>
+
+          <!-- Left column: trade -->
+          <rect x="14" y="14" width="430" height="292" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4"/>
+          <text x="28" y="36" font-size="13" font-weight="700" font-family="monospace" fill="#0f172a">&lt;trade&gt;  (Trade, fpml-doc:1446)</text>
+
+          <!-- tradeHeader -->
+          <rect x="28" y="48" width="402" height="176" rx="6" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.4"/>
+          <text x="40" y="68" font-size="12" font-weight="700" font-family="monospace" fill="#1e3a8a">&lt;tradeHeader&gt;  (TradeHeader, :1578)</text>
+
+          <rect x="42" y="78" width="374" height="44" rx="5" fill="#ffffff" stroke="#93c5fd"/>
+          <text x="52" y="96" font-size="11" font-weight="700" font-family="monospace" fill="#0f172a">partyTradeIdentifier (1..&infin;) / GlobalTradeIdentifiers</text>
+          <text x="52" y="112" font-size="10.5" fill="#475569">UTI/USI (issuer+tradeId) または 社内ID (partyRef + accountRef?)</text>
+
+          <rect x="42" y="130" width="374" height="54" rx="5" fill="#ffffff" stroke="#93c5fd"/>
+          <text x="52" y="148" font-size="11" font-weight="700" font-family="monospace" fill="#0f172a">partyTradeInformation (0..&infin;)</text>
+          <text x="52" y="164" font-size="10.5" fill="#475569">partyRef / accountRef / relatedParty / relatedBusinessUnit</text>
+          <text x="52" y="178" font-size="10.5" fill="#475569">/ relatedPerson / executionDateTime / timestamps</text>
+
+          <rect x="42" y="191" width="374" height="24" rx="4" fill="#dbeafe" stroke="#93c5fd"/>
+          <text x="52" y="207" font-size="11" font-family="monospace" fill="#1e3a8a">tradeDate (必須)  /  clearedDate (任意)</text>
+
+          <!-- product & other -->
+          <rect x="28" y="234" width="402" height="60" rx="6" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="40" y="254" font-size="11.5" font-weight="700" font-family="monospace" fill="#0f172a">&lt;fxSingleLeg&gt; / &lt;fxSwap&gt; / &lt;fxOption&gt; (product 必須)</text>
+          <text x="40" y="272" font-size="10.5" fill="#475569">payerPartyReference / payerAccountReference 等で決済主体を参照</text>
+          <text x="40" y="286" font-size="10" fill="#64748b">後続任意要素: otherPartyPayment / brokerPartyReference / documentation 等</text>
+
+          <!-- Right column: PartiesAndAccounts -->
+          <rect x="515" y="14" width="332" height="292" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4"/>
+          <text x="529" y="36" font-size="12.5" font-weight="700" font-family="monospace" fill="#0f172a">PartiesAndAccounts.model (末尾)</text>
+
+          <!-- party -->
+          <rect x="529" y="48" width="304" height="148" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="1.4"/>
+          <text x="541" y="68" font-size="11.5" font-weight="700" font-family="monospace" fill="#115e59">&lt;party id="bankA"&gt; (1..&infin;)</text>
+          <text x="541" y="84" font-size="10.5" fill="#475569">partyId (partyIdScheme 必須) / partyName</text>
+
+          <rect x="543" y="94" width="276" height="40" rx="4" fill="#f0fdfa" stroke="#5eead4"/>
+          <text x="553" y="110" font-size="11" font-weight="700" font-family="monospace" fill="#115e59">&lt;businessUnit id="deskFxG10"&gt;</text>
+          <text x="553" y="125" font-size="10" fill="#475569">Desk / 部署定義（party の子要素）</text>
+
+          <rect x="543" y="142" width="276" height="44" rx="4" fill="#f0fdfa" stroke="#5eead4"/>
+          <text x="553" y="158" font-size="11" font-weight="700" font-family="monospace" fill="#115e59">&lt;person id="traderTaro"&gt;</text>
+          <text x="553" y="173" font-size="10" fill="#475569">Trader / Sales 定義（party の子要素）</text>
+
+          <!-- account -->
+          <rect x="529" y="208" width="304" height="86" rx="6" fill="#fffbeb" stroke="#d97706" stroke-width="1.4"/>
+          <text x="541" y="228" font-size="11.5" font-weight="700" font-family="monospace" fill="#92400e">&lt;account id="bookFxFwd"&gt; (0..&infin;)</text>
+          <text x="541" y="245" font-size="10.5" fill="#78350f">accountId (1..&infin;) / accountName / accountType</text>
+          <text x="541" y="262" font-size="10.5" fill="#78350f">accountBeneficiary または servicingParty (必須)</text>
+          <text x="541" y="280" font-size="10" fill="#92400e">※ Trading Book や顧客口座の表現に利用</text>
+
+          <!-- Arrows from tradeHeader/product to party/businessUnit/person/account -->
+          <path d="M 416 96 C 470 96, 470 68, 527 68" fill="none" stroke="#1d4ed8" stroke-width="1.4" marker-end="url(#arr-l02)"/>
+          <path d="M 416 146 C 472 146, 475 114, 541 114" fill="none" stroke="#1d4ed8" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arr-l02)"/>
+          <path d="M 416 164 C 472 164, 475 164, 541 164" fill="none" stroke="#1d4ed8" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arr-l02)"/>
+          <path d="M 416 176 C 468 176, 468 236, 527 236" fill="none" stroke="#1d4ed8" stroke-width="1.4" marker-end="url(#arr-l02)"/>
+          <path d="M 430 264 C 476 264, 476 254, 527 254" fill="none" stroke="#64748b" stroke-width="1.3" marker-end="url(#arr-gray)"/>
+        </svg>
+        <div class="diagram-caption">図1: <code>Trade</code>・<code>TradeHeader</code> とメッセージ末尾の <code>party</code> / <code>account</code> 間の <code>href</code> 参照構造</div>
+      </div>
+
+      <p>
+        FpML における基本設計原則は、<strong>「エンティティの実体定義をメッセージ末尾（<code>party</code> / <code>account</code>）に一度だけ置き、<code>tradeHeader</code> や商品レグからは <code>href</code> で参照する（正規化参照）」</strong>ことです。これにより、1 つのメッセージ内で同じ法人名・LEI・デスク・口座番号を重複記述する不整合を防ぎます。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th><code>TradeHeader</code> 内の出現順</th>
+              <th>要素名 / グループ</th>
+              <th>多重度</th>
+              <th>役割と XSD 定義箇所</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td><code>TradeIdentifiers.model</code><br>(<code>uniqueSwapIdentifier</code> / <code>uniqueTransactionIdentifier</code> / <code>partyTradeIdentifier</code>)</td>
+              <td><strong>必須</strong></td>
+              <td>取引を識別する ID 群（<span class="xsd-ref">fpml-doc-5-12.xsd:1966</span>）。<code>GlobalTradeIdentifiers.model</code>（USI/UTI）＋ 任意の <code>partyTradeIdentifier</code>、または <code>partyTradeIdentifier</code> 1 つ以上を指定。</td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td><code>partyTradeInformation</code></td>
+              <td>任意 (0..&infin;)</td>
+              <td>当事者ごとの付加情報（関連当事者・デスク・トレーダー・約定時刻・規制報告区分など）（<span class="xsd-ref">fpml-doc-5-12.xsd:839</span>）。</td>
+            </tr>
+            <tr>
+              <td>3〜5</td>
+              <td><code>tradeSummary</code> / <code>productSummary</code> / <code>originatingPackage</code></td>
+              <td>各任意 (0..1)</td>
+              <td>パッケージ取引・PB 取引フラグや親パッケージ要約（<span class="xsd-ref">fpml-doc-5-12.xsd:1588-1595</span>）。</td>
+            </tr>
+            <tr>
+              <td>6</td>
+              <td><code>tradeDate</code></td>
+              <td><strong>必須</strong> (1)</td>
+              <td>約定日（<code>IdentifiedDate</code> 型、<code>YYYY-MM-DD</code>）。ノベーション新規部分ではノベーション合意日とする旨の注釈あり（<span class="xsd-ref">fpml-doc-5-12.xsd:1596</span>）。</td>
+            </tr>
+            <tr>
+              <td>7</td>
+              <td><code>clearedDate</code></td>
+              <td>任意 (0..1)</td>
+              <td>CCP 清算された場合の清算日（<span class="xsd-ref">fpml-doc-5-12.xsd:1601</span>）。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. 取引識別子（<code>partyTradeIdentifier</code>）— USI/UTI と社内 Trade ID の共存</h2>
+      <p>
+        フロント Booking では、1 つの FX 取引に対して「規制報告用の USI / UTI」「自社フロントシステムの Trade ID」「自社バックシステムの契約 ID」「相手方の Trade ID」が同時に存在します。FpML 5.12 では <code>PartyTradeIdentifier</code>（<span class="xsd-ref">fpml-doc-5-12.xsd:783</span>、基底型 <code>TradeIdentifier</code> <span class="xsd-ref">:1608</span>）を複数並べることでこれらを共存させます。
+      </p>
+
+      <div class="callout callout-warning">
+        <div class="callout-title">XSD 構造上の注意点: <code>issuer</code> と <code>partyReference</code> は <code>xsd:choice</code> で排他</div>
+        <p>
+          <code>TradeIdentifier</code>（<span class="xsd-ref">fpml-doc-5-12.xsd:1608</span>）の先頭は <code>&lt;xsd:choice&gt;</code> になっており、以下の <strong>2 つのパターンのどちらか一方しか選べません</strong>。
+        </p>
+        <ul>
+          <li><strong>パターン A（<code>IssuerTradeId.model</code>、<span class="xsd-ref">fpml-shared-5-12.xsd:4447</span>）</strong>: <code>&lt;issuer&gt;</code>（発行体プレフィックス）＋ <code>&lt;tradeId&gt;</code> の 2 パート構成。USI / UTI 等のグローバル識別子に用いる。<strong>このパターンでは <code>versionedTradeId</code> や <code>partyReference</code> は記述できない。</strong></li>
+          <li><strong>パターン B（当事者採番）</strong>: <code>&lt;partyReference&gt;</code>（必須）＋ <code>&lt;accountReference&gt;</code>（任意）に続けて、<code>&lt;tradeId&gt;</code> または <code>&lt;versionedTradeId&gt;</code> を 1 つ以上記述する。</li>
+        </ul>
+        <p>
+          また、<code>TradeId</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:4238</span>）では属性 <strong><code>tradeIdScheme</code> が必須（<code>use="required"</code>）</strong>です。一方、<code>IssuerId</code>（<span class="xsd-ref">:2152</span>）の <code>issuerIdScheme</code> は XSD 上は任意ですが、実務では CFTC プレフィックスか LEI（<code>iso17442</code>）かを明示するため必ず付与します。
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>識別子の用途</th>
+              <th>使用する XSD 構造</th>
+              <th>特徴・実務上の扱い</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>USI / UTI（グローバル取引識別子）</strong></td>
+              <td><code>partyTradeIdentifier</code> 内の <code>IssuerTradeId.model</code>（<code>issuer</code> + <code>tradeId</code>）<br>または <code>uniqueSwapIdentifier</code> / <code>uniqueTransactionIdentifier</code>（<span class="xsd-ref">fpml-doc:1913</span>）</td>
+              <td>公式サンプル <code>fx-ex26-fxswap-multiple-USIs.xml</code> や <code>fx-ex29-fx-swap-with-multiple-identifiers.xml</code> では <code>partyTradeIdentifier</code> に <code>id</code> 属性を振り、FX Swap の <code>nearLeg</code> / <code>farLeg</code> から <code>tradeIdentifierReference</code> で参照している。</td>
+            </tr>
+            <tr>
+              <td><strong>自社・相手方の社内 Trade ID</strong></td>
+              <td><code>partyTradeIdentifier</code> 内の <code>partyReference</code> (+ 任意 <code>accountReference</code>) + <code>tradeId</code></td>
+              <td><code>tradeIdScheme</code> の URI で発行元システム（フロント／バック／相手方）を区別する。公式サンプル <code>fx-ex01-fx-spot.xml</code> では当事者ごとに 1 ブロックずつ記述。</td>
+            </tr>
+            <tr>
+              <td><strong>バージョン管理付き社内 ID</strong></td>
+              <td><code>versionedTradeId</code>（<span class="xsd-ref">fpml-doc:1822</span>）：<code>tradeId</code> + <code>version</code>（必須、0 以上の整数）+ <code>effectiveDate</code>（任意）</td>
+              <td><code>executionAdvice</code>（公式サンプル <code>msg-ex51</code>・<code>msg-ex68</code>）のように社内フロント／バック間で取引版数を同期する際に有用。XSD 注釈（<span class="xsd-ref">:1622</span>）では「規制報告ビューでは社内メッセージ以外では避けるべき」と記載。</td>
+            </tr>
+            <tr>
+              <td><strong>関連取引へのリンク</strong></td>
+              <td><code>linkedTrade</code>（<span class="xsd-ref">fpml-doc:552</span>）：<code>linkType</code> + <code>linkId</code></td>
+              <td>ブロック取引・親取引・ヘッジ取引等の関連付け。旧来の <code>linkId</code>・<code>blockTradeId</code>・<code>allocationTradeId</code>・<code>originatingTradeId</code> も XSD に残存するが、新規実装では <code>linkedTrade</code> の利用が推奨されている（<span class="xsd-ref">:790-814</span>）。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. 当事者・口座・組織・個人（<code>party</code> / <code>account</code> と <code>partyTradeInformation</code>）</h2>
+      <p>
+        取引の法的当事者だけでなく、フロント Booking で必須となる「口座・ブック」「取引デスク」「トレーダー・セールス」「第三者ロール（ブローカー・カストディアン等）」は、末尾の <code>PartiesAndAccounts.model</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:4508</span>）で定義し、<code>partyTradeInformation</code>（<span class="xsd-ref">fpml-doc-5-12.xsd:839</span>）から参照して役割を付与します。
+      </p>
+
+      <h3>3.1 <code>Party</code> と <code>Account</code> の必須制約</h3>
+      <ul>
+        <li><strong><code>party</code>（<code>Party</code>、<span class="xsd-ref">fpml-shared-5-12.xsd:2780</span>）</strong>: 属性 <code>id</code>（<code>xsd:ID</code>）が必須。<code>Party.model</code>（<span class="xsd-ref">:4526</span>）では <code>partyId</code>（1..&infin;、属性 <strong><code>partyIdScheme</code> 必須</strong>）→ <code>partyName</code> → <code>PartyInformation.model</code> → <code>contactInfo</code> → <strong><code>businessUnit</code></strong>（<span class="xsd-ref">:788</span>）→ <strong><code>person</code></strong>（<span class="xsd-ref">:3071</span>）の順に並べる。<strong><code>businessUnit</code> と <code>person</code> はメッセージ直下ではなく、所属法人の <code>&lt;party&gt;</code> の子要素として定義する</strong>点が構造上の要です。</li>
+        <li><strong><code>account</code>（<code>Account</code>、<span class="xsd-ref">fpml-shared-5-12.xsd:150</span>）</strong>: 属性 <code>id</code>（<code>xsd:ID</code>）が必須。<code>accountId</code>（1..&infin;、<code>accountIdScheme</code> は任意）→ <code>accountName</code> → <code>accountType</code>（例：<code>House</code> / <code>Client</code>）に続き、<strong><code>accountBeneficiary</code>（受益者）または <code>servicingParty</code>（口座管理主体）の少なくとも一方が XSD 上必須</strong>です（両方を書く場合は <code>accountBeneficiary</code> → <code>servicingParty</code> の順）。</li>
+      </ul>
+
+      <h3>3.2 <code>PartyTradeInformation</code> 内のロール付与と推奨要素</h3>
+      <p>
+        <code>partyTradeInformation</code> は冒頭の <code>partyReference</code>（＋任意の <code>accountReference</code>）で「どの当事者の視点の情報か」を示し、その配下に以下の順序で関係者を紐付けます（公式サンプル <code>msg-ex17-two-sided-swap-roles-accounts.xml</code> および <code>msg-ex68-execution-advice-warrant.xml</code> を参照）。
+      </p>
+      <ol>
+        <li><code>relatedParty</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:3441</span>）: 相手方・実行ブローカー・決済代理人・カストディアン等の法人レベルの関係（<code>partyReference</code> + 任意 <code>accountReference</code> + <code>role</code>）。</li>
+        <li><code>relatedBusinessUnit</code>（<span class="xsd-ref">:3427</span>）: 取引デスクやバックオフィス等の組織単位（<code>businessUnitReference</code> + <code>role</code>）。旧要素 <code>unit</code> は非推奨（<span class="xsd-ref">fpml-doc:858</span>）。</li>
+        <li><code>relatedPerson</code>（<span class="xsd-ref">:3456</span>）: トレーダー・ブローカー担当者・セールス等の個人（<code>personReference</code> + <code>role</code>）。<code>partyTradeInformation</code> 内の旧要素 <code>trader</code>（<span class="xsd-ref">fpml-doc:882</span>）は存続しているものの、XSD 注釈で <code>relatedPerson</code> 構造の利用が推奨されている。</li>
+        <li><code>executionDateTime</code>（<span class="xsd-ref">fpml-doc:400</span>）および <code>timestamps</code>（<code>TradeProcessingTimestamps</code>、<span class="xsd-ref">:1646</span>）: 約定日時と注文入力・システム到達等のタイムスタンプ群。</li>
+      </ol>
+
+      <h3>公式 XSD 検証済みの FX Forward Booking 完全例（<code>executionAdvice</code>）</h3>
+      <p>
+        銀行 A（<code>bankA</code>）の FX G10 Forward デスク（<code>deskFxG10</code>）に属するトレーダーとセールスが、法人顧客（<code>clientCorp</code>）との USD/JPY Forward を自社トレーディングブック（<code>bookFxFwd</code>）にブックし、下流システムへ配信する例です。UTI・フロント版数付き ID・バック ID を共存させています。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>例1: 主体・口座・デスク・個人・複数識別子を備えた executionAdvice</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdvice</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-20261223-0201<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>MID-BACK-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-23T10:05:12Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>BOOK-FX-20261223-001<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-comment">&lt;!-- 識別子1: UTI（IssuerTradeId.model: issuer + tradeId） --&gt;</span>
+<span class="xml-hl">      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;issuer</span> <span class="xml-attr">issuerIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/issuer&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/unique-transaction-identifier"</span><span class="xml-tag">&gt;</span>UTI20261223FX00001<span class="xml-tag">&lt;/tradeId&gt;</span></span>
+<span class="xml-hl">      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span></span>
+      <span class="xml-comment">&lt;!-- 識別子2: 自社フロントID（版数付）とバックID --&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;accountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;versionedTradeId&gt;</span>
+          <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FO-FX-90012<span class="xml-tag">&lt;/tradeId&gt;</span>
+          <span class="xml-tag">&lt;version&gt;</span>1<span class="xml-tag">&lt;/version&gt;</span>
+        <span class="xml-tag">&lt;/versionedTradeId&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/bo/trade-id"</span><span class="xml-tag">&gt;</span>BO-774100<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-comment">&lt;!-- 当事者別 Booking 情報 --&gt;</span>
+      <span class="xml-tag">&lt;partyTradeInformation&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;accountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;relatedParty&gt;</span>
+          <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"clientCorp"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;role&gt;</span>Counterparty<span class="xml-tag">&lt;/role&gt;</span>
+        <span class="xml-tag">&lt;/relatedParty&gt;</span>
+<span class="xml-hl">        <span class="xml-tag">&lt;relatedBusinessUnit&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;businessUnitReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"deskFxG10"</span> <span class="xml-tag">/&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;role&gt;</span>TradingDesk<span class="xml-tag">&lt;/role&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;/relatedBusinessUnit&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;relatedPerson&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;personReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"traderTaro"</span> <span class="xml-tag">/&gt;</span></span>
+<span class="xml-hl">          <span class="xml-tag">&lt;role&gt;</span>Trader<span class="xml-tag">&lt;/role&gt;</span></span>
+<span class="xml-hl">        <span class="xml-tag">&lt;/relatedPerson&gt;</span></span>
+        <span class="xml-tag">&lt;relatedPerson&gt;</span>
+          <span class="xml-tag">&lt;personReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"salesHanako"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;role</span> <span class="xml-attr">personRoleScheme</span>=<span class="xml-val">"http://www.banka.example.com/person-role"</span><span class="xml-tag">&gt;</span>Sales<span class="xml-tag">&lt;/role&gt;</span>
+        <span class="xml-tag">&lt;/relatedPerson&gt;</span>
+        <span class="xml-tag">&lt;executionDateTime&gt;</span>2026-12-23T10:04:58Z<span class="xml-tag">&lt;/executionDateTime&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeInformation&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-23<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;payerAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"clientCorp"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>5000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"clientCorp"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>765000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+      <span class="xml-tag">&lt;valueDate&gt;</span>2027-03-25<span class="xml-tag">&lt;/valueDate&gt;</span>
+      <span class="xml-tag">&lt;exchangeRate&gt;</span>
+        <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+        <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+        <span class="xml-tag">&lt;rate&gt;</span>153.00<span class="xml-tag">&lt;/rate&gt;</span>
+      <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+    <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-comment">&lt;!-- 社内向け Sales Margin を executionAdvice の quote で伝達する例 --&gt;</span>
+  <span class="xml-tag">&lt;quote&gt;</span>
+    <span class="xml-tag">&lt;value&gt;</span>0.05<span class="xml-tag">&lt;/value&gt;</span>
+    <span class="xml-tag">&lt;measureType</span> <span class="xml-attr">assetMeasureScheme</span>=<span class="xml-val">"http://www.banka.example.com/measure-type"</span><span class="xml-tag">&gt;</span>SalesMarginPips<span class="xml-tag">&lt;/measureType&gt;</span>
+    <span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span>
+  <span class="xml-tag">&lt;/quote&gt;</span>
+  <span class="xml-comment">&lt;!-- 末尾: PartiesAndAccounts.model --&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span>
+    <span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span>
+    <span class="xml-tag">&lt;partyName&gt;</span>Bank A Tokyo<span class="xml-tag">&lt;/partyName&gt;</span>
+    <span class="xml-tag">&lt;businessUnit</span> <span class="xml-attr">id</span>=<span class="xml-val">"deskFxG10"</span><span class="xml-tag">&gt;</span>
+      <span class="xml-tag">&lt;name&gt;</span>FX G10 Forward Desk<span class="xml-tag">&lt;/name&gt;</span>
+      <span class="xml-tag">&lt;businessUnitId</span> <span class="xml-attr">unitScheme</span>=<span class="xml-val">"http://www.banka.example.com/desk-id"</span><span class="xml-tag">&gt;</span>DESK-FX-G10<span class="xml-tag">&lt;/businessUnitId&gt;</span>
+    <span class="xml-tag">&lt;/businessUnit&gt;</span>
+    <span class="xml-tag">&lt;person</span> <span class="xml-attr">id</span>=<span class="xml-val">"traderTaro"</span><span class="xml-tag">&gt;</span>
+      <span class="xml-tag">&lt;firstName&gt;</span>Taro<span class="xml-tag">&lt;/firstName&gt;</span>
+      <span class="xml-tag">&lt;surname&gt;</span>Yamada<span class="xml-tag">&lt;/surname&gt;</span>
+      <span class="xml-tag">&lt;personId</span> <span class="xml-attr">personIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/emp-id"</span><span class="xml-tag">&gt;</span>EMP-1024<span class="xml-tag">&lt;/personId&gt;</span>
+      <span class="xml-tag">&lt;businessUnitReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"deskFxG10"</span> <span class="xml-tag">/&gt;</span>
+    <span class="xml-tag">&lt;/person&gt;</span>
+    <span class="xml-tag">&lt;person</span> <span class="xml-attr">id</span>=<span class="xml-val">"salesHanako"</span><span class="xml-tag">&gt;</span>
+      <span class="xml-tag">&lt;firstName&gt;</span>Hanako<span class="xml-tag">&lt;/firstName&gt;</span>
+      <span class="xml-tag">&lt;surname&gt;</span>Sato<span class="xml-tag">&lt;/surname&gt;</span>
+      <span class="xml-tag">&lt;personId</span> <span class="xml-attr">personIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/emp-id"</span><span class="xml-tag">&gt;</span>EMP-2048<span class="xml-tag">&lt;/personId&gt;</span>
+    <span class="xml-tag">&lt;/person&gt;</span>
+  <span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"clientCorp"</span><span class="xml-tag">&gt;</span>
+    <span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>529900DTJ5A7S5UCBB52<span class="xml-tag">&lt;/partyId&gt;</span>
+    <span class="xml-tag">&lt;partyName&gt;</span>Global Manufacturing Corp<span class="xml-tag">&lt;/partyName&gt;</span>
+  <span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-hl">  <span class="xml-tag">&lt;account</span> <span class="xml-attr">id</span>=<span class="xml-val">"bookFxFwd"</span><span class="xml-tag">&gt;</span></span>
+<span class="xml-hl">    <span class="xml-tag">&lt;accountId</span> <span class="xml-attr">accountIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/book-id"</span><span class="xml-tag">&gt;</span>BOOK-FX-G10-FWD<span class="xml-tag">&lt;/accountId&gt;</span></span>
+<span class="xml-hl">    <span class="xml-tag">&lt;accountName&gt;</span>G10 FX Forward Trading Book<span class="xml-tag">&lt;/accountName&gt;</span></span>
+<span class="xml-hl">    <span class="xml-tag">&lt;accountType&gt;</span>House<span class="xml-tag">&lt;/accountType&gt;</span></span>
+<span class="xml-hl">    <span class="xml-tag">&lt;accountBeneficiary</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span></span>
+<span class="xml-hl">  <span class="xml-tag">&lt;/account&gt;</span></span>
+<span class="xml-tag">&lt;/executionAdvice&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. フロント Booking 実務マッピングメモ</h2>
+
+      <div class="callout callout-practice">
+        <div class="callout-title">実務論点 1: Trading Book / Desk / Trader / Sales / Sales Margin の標準マッピング</div>
+        <p>
+          FpML 5.12 Confirmation View には <code>&lt;tradingBook&gt;</code> や <code>&lt;salesMargin&gt;</code> のようなフロント Booking 専用要素はありません。実務では標準要素とカスタム <code>*Scheme</code> URI を組み合わせ、対外メッセージと社内メッセージの境界を意識してマッピングします。
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Booking 項目</th>
+                <th>標準マッピング先（XSD 根拠）</th>
+                <th>設計上のポイント・注意点</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Trading Book</strong><br>(ポジション勘定)</td>
+                <td><code>account</code>（<code>accountType="House"</code>, <code>accountBeneficiary</code>=自社）＋ 各所の <code>accountReference</code>（<span class="xsd-ref">fpml-shared:150, 2685</span>）</td>
+                <td><code>OnBehalfOf/accountReference</code> の XSD 注釈でもインターブック取引（inter-book trade）への利用が明記されている。<code>payerAccountReference</code> / <code>receiverAccountReference</code> と一貫してブック帰属を表現できる。</td>
+              </tr>
+              <tr>
+                <td><strong>Desk</strong><br>(トレーディング / 営業デスク)</td>
+                <td><code>party/businessUnit</code> ＋ <code>partyTradeInformation/relatedBusinessUnit</code>（<span class="xsd-ref">fpml-shared:788, 3427</span>）</td>
+                <td><code>role</code> に <code>TradingDesk</code> 等を設定（自社スキームで <code>SalesDesk</code> 等も拡張可能）。非推奨の <code>partyTradeInformation/unit</code> は使わない。</td>
+              </tr>
+              <tr>
+                <td><strong>Trader</strong><br>(執行トレーダー)</td>
+                <td><code>party/person</code> ＋ <code>partyTradeInformation/relatedPerson</code>（<code>role="Trader"</code>、<span class="xsd-ref">fpml-shared:3071, 3456</span>）</td>
+                <td><code>person/businessUnitReference</code> で所属デスクとも紐付けられる。旧 <code>trader</code> 要素は既存システムとの互換目的のみに留める。</td>
+              </tr>
+              <tr>
+                <td><strong>Sales</strong><br>(担当セールス)</td>
+                <td><code>party/person</code> ＋ <code>partyTradeInformation/relatedPerson</code>（自社 <code>personRoleScheme</code> で <code>Sales</code> 等）</td>
+                <td>対外 <code>requestConfirmation</code> に社内営業担当を露出させないよう、社内向け <code>executionAdvice</code> のみに載せるフィルタリング設計を行う。</td>
+              </tr>
+              <tr>
+                <td><strong>Sales Margin</strong><br>(対顧客スプレッド配分)</td>
+                <td>FX 商品要素内に専用タグなし。① <code>executionAdvice/quote</code>（<code>BasicQuotation</code>、<span class="xsd-ref">fpml-business-events:1548</span>）、② B2B 内部取引への分解（L03 で詳述）、③ 社内拡張のいずれかを選択</td>
+                <td>対外 Confirmation には顧客との合意レート（All-in Rate）のみを載せるのが原則。なお <code>Trade/otherPartyPayment</code>（<span class="xsd-ref">fpml-doc:1456</span>）はブローカー等「当事者以外の第三者」への支払向けのため、社内マージンには流用しない方が整合性が高い。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="callout callout-practice">
+        <div class="callout-title">実務論点 2: USI / UTI と社内 Trade ID の共存ルール</div>
+        <ul>
+          <li><strong>スキーム URI による厳格な名前空間分離</strong>: 同じ <code>partyTradeIdentifier</code> 配列に UTI・フロント ID・バック ID・相手方 ID が混在するため、受信側は <code>tradeIdScheme</code>（および <code>issuer</code> の有無）をキーにして ID 種別を判定する設計にします。</li>
+          <li><strong><code>linkedTrade</code> による取引間リンク</strong>: ブロック約定・アロケーション・Cancel &amp; Rebook・Delta Hedge 等の関連取引紐付けは、旧要素（<code>originatingTradeId</code>・<code>blockTradeId</code> 等）ではなく、新規実装で推奨される <code>linkedTrade</code>（<code>linkType</code> + <code>linkId</code>）に統一しておくと、後続モジュール（L07〜L11）のライフサイクル拡張と整合しやすくなります。</li>
+        </ul>
+      </div>
+
+      <div class="callout callout-warning">
+        <div class="callout-title">実務論点 3: XSD 1.0 の <code>ID</code> / <code>IDREF</code> 検証の限界（型違い参照は XSD を通過する）</div>
+        <p>
+          FpML の参照型（<code>PartyReference</code>・<code>AccountReference</code>・<code>BusinessUnitReference</code>・<code>PersonReference</code>）の <code>href</code> 属性はいずれも XSD 上 <code>xsd:IDREF</code> です（<span class="xsd-ref">fpml-shared-5-12.xsd:229, 821, 2844, 2874</span>）。
+        </p>
+        <ul>
+          <li><strong>XSD 検証で止まる誤り</strong>: 文書内に存在しない <code>id</code> への <code>href</code> 参照、または同一文書内での <code>id</code> 重複。</li>
+          <li><strong>XSD 検証を通過してしまう誤り</strong>: <code>&lt;partyReference href="bookFxFwd" /&gt;</code> のように、<strong><code>Account</code> の <code>id</code> を <code>PartyReference</code> に誤指定した場合</strong>。XSD 定義に <code>ecore:reference="Party"</code> と書かれていても、これはコード生成用の注釈であり、XSD 1.0 バリデータは文書内の任意の <code>xsd:ID</code> と一致すれば有効と判定します。参照先要素の型一致チェックは、Schematron または受信アプリケーション側の検証ルールとして必須で実装する必要があります。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="quiz-section" aria-label="理解度確認演習">
+      <h2>5. インタラクティブ演習（全 5 問）</h2>
+      <p>L01 の振り返り 1 問に加え、L02 の Booking マッピング・XSD 構造レビュー・検証境界・組み立てを確認します。</p>
+
+      <div class="quiz-toolbar">
+        <span id="quiz-score-text" class="quiz-score">進捗: 0 / 5 問回答済み（正解: 0 / 5）</span>
+        <button type="button" id="quiz-reset-all" class="btn btn-secondary">すべての演習をリセット</button>
+      </div>
+
+      <!-- Q1: Spaced Retrieval from L01 -->
+      <article class="quiz-card" data-quiz-id="l02-q1" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q1</span>
+          <span class="quiz-type-tag">L01 復習（メッセージ基盤・追跡制御）</span>
+        </div>
+        <p class="quiz-prompt">
+          L01 で学んだ <code>CorrectableRequestMessage</code> 系のメッセージ設計（<code>requestConfirmation</code>・<code>executionNotification</code>・<code>executionAdvice</code>）に関する記述として、FpML 5.12 XSD 定義に照らして正しいものはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>executionNotification</code> は名称に反して <code>CorrectableRequestMessage</code> を継承しており（<code>fpml-confirmation-processes-5-12.xsd:361</code>）、<code>RequestMessageHeader</code> を使用するため <code>inReplyTo</code> は記述できません。">
+            <span class="quiz-option-label">A</span>
+            <span><code>executionNotification</code> は <code>NotificationMessage</code> を継承するため、ヘッダに <code>inReplyTo</code> を配置できる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>RequestMessageHeader</code>（<code>fpml-msg-5-12.xsd:336</code>）配下の <code>MessageHeader.model</code> では、<code>sendTo</code> は <code>minOccurs=&quot;0&quot;</code> の任意要素です。必須なのは <code>messageId</code>・<code>sentBy</code>・<code>creationTimestamp</code> です。">
+            <span class="quiz-option-label">B</span>
+            <span><code>RequestMessageHeader</code> では <code>messageId</code>・<code>sentBy</code>・<code>sendTo</code>・<code>creationTimestamp</code> の 4 要素すべてが必須である。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>CorrectableRequestMessage</code> では <code>isCorrection</code> が <code>CorrelationAndSequence.model</code> より前に定義されているため（<code>fpml-msg-5-12.xsd:36-40</code>）、<code>correlationId</code> を先に置くと XSD 順序違反になります。">
+            <span class="quiz-option-label">C</span>
+            <span><code>CorrectableRequestMessage</code> では、<code>header</code> の直後に <code>correlationId</code> を置き、その後に <code>isCorrection</code> を配置する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>CorrelationAndSequence.model</code>（<code>fpml-msg-5-12.xsd:611</code>）はグループ全体としては任意ですが、内部で <code>correlationId</code> と <code>sequenceNumber</code> の両方が必須のため、<code>correlationId</code> を記述した場合は <code>sequenceNumber</code> もセットで必須となります。">
+            <span class="quiz-option-label">D</span>
+            <span><code>CorrelationAndSequence.model</code> は全体として任意だが、<code>correlationId</code> を記述する場合は <code>sequenceNumber</code> も必須である。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q2: Mapping Judgment -->
+      <article class="quiz-card" data-quiz-id="l02-q2" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q2</span>
+          <span class="quiz-type-tag">マッピング判断</span>
+        </div>
+        <p class="quiz-prompt">
+          フロント Booking システムから社内下流システムへ配信する <code>executionAdvice</code> において、<strong>「自社 Trading Book（ポジション勘定）」「執行デスク」「執行トレーダー」</strong>の 3 項目を FpML 5.12 の推奨構造に沿ってマッピングする組み合わせとして、適切なものはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>unit</code>（<code>fpml-doc-5-12.xsd:858</code>）は非推奨であり、<code>trader</code>（<code>:882</code>）も新規実装では <code>relatedPerson</code> の利用が推奨されています。また <code>party/partyName</code> にブック名を混在させると法人エンティティと勘定の責務が分離できません。">
+            <span class="quiz-option-label">A</span>
+            <span>ブックは <code>partyName</code>、デスクは <code>partyTradeInformation/unit</code>、トレーダーは <code>trader</code> 要素でそれぞれ直接記述する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="Trading Book は <code>account</code>（<code>accountType=&quot;House&quot;</code>）として定義して <code>accountReference</code> で参照し、デスクとトレーダーは所属 <code>party</code> 内の <code>businessUnit</code>・<code>person</code> に定義して <code>partyTradeInformation</code> の <code>relatedBusinessUnit</code>・<code>relatedPerson</code> から参照するのが FpML 5.12 の標準かつ推奨設計です。">
+            <span class="quiz-option-label">B</span>
+            <span>ブックは <code>account</code>（<code>House</code>）、デスクは <code>businessUnit</code>、トレーダーは <code>person</code> として定義し参照する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>businessUnit</code> と <code>person</code> はメッセージルート直下ではなく、所属先 <code>party</code> の子要素として定義する構造（<code>Party.model</code>、<code>fpml-shared-5-12.xsd:4526</code>）です。">
+            <span class="quiz-option-label">C</span>
+            <span>ブックは <code>collateralPortfolio</code>、デスクとトレーダーはメッセージ末尾に <code>party</code> と並列の <code>businessUnit</code>・<code>person</code> 要素を定義して参照する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>partyTradeIdentifier</code> は取引 ID（UTI やフロント／バック ID）を格納する要素であり、デスクやトレーダーのロール情報や口座属性の代替とする設計は不適切です。">
+            <span class="quiz-option-label">D</span>
+            <span>ブック・デスク・トレーダーの 3 つはいずれも <code>partyTradeIdentifier</code> の <code>tradeId</code> として、異なる <code>tradeIdScheme</code> を付与して並記する。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q3: XML Defect Review (XSD structural violation) -->
+      <article class="quiz-card" data-quiz-id="l02-q3" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q3</span>
+          <span class="quiz-type-tag">XML レビュー（XSD 構造違反）</span>
+        </div>
+        <p class="quiz-prompt">
+          以下の <code>tradeHeader</code> スニペットは <code>fpml-main-5-12.xsd</code> に対する XSD 検証でエラーになります（<code>party</code>・<code>account</code>・商品本体は正常と仮定）。直接の XSD 違反原因として正しい指摘はどれか。
+        </p>
+        <div class="code-block">
+          <div class="code-header">
+            <span>レビュー対象 XML（tradeHeader 抜粋）</span>
+            <span class="code-status-err">XSD Invalid</span>
+          </div>
+<pre><code><span class="xml-tag">&lt;tradeHeader&gt;</span>
+  <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+    <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+    <span class="xml-tag">&lt;issuer</span> <span class="xml-attr">issuerIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/issuer&gt;</span>
+    <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/unique-transaction-identifier"</span><span class="xml-tag">&gt;</span>UTI20261223FX00001<span class="xml-tag">&lt;/tradeId&gt;</span>
+  <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+  <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+    <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+    <span class="xml-tag">&lt;accountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+    <span class="xml-tag">&lt;versionedTradeId&gt;</span>
+      <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FO-FX-90012<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;version&gt;</span>1<span class="xml-tag">&lt;/version&gt;</span>
+    <span class="xml-tag">&lt;/versionedTradeId&gt;</span>
+  <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+  <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-23<span class="xml-tag">&lt;/tradeDate&gt;</span>
+<span class="xml-tag">&lt;/tradeHeader&gt;</span></code></pre>
+        </div>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>TradeIdentifier</code>（<code>fpml-doc-5-12.xsd:1608</code>）では <code>IssuerTradeId.model</code>（<code>issuer</code>＋<code>tradeId</code>）と、<code>PartyAndAccountReferences.model</code>（<code>partyReference</code>＋任意 <code>accountReference</code>）＋<code>tradeId</code>/<code>versionedTradeId</code> が <code>xsd:choice</code> で排他です。1 つ目の <code>partyTradeIdentifier</code> 内で <code>partyReference</code> と <code>issuer</code> を並記したため XSD 違反となります。">
+            <span class="quiz-option-label">A</span>
+            <span>1 つ目のブロックで <code>partyReference</code> と <code>issuer</code> を併用し、<code>TradeIdentifier</code> の排他制約に違反している。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>TradeHeader</code>（<code>fpml-doc-5-12.xsd:1578</code>）では <code>partyTradeInformation</code> は <code>minOccurs=&quot;0&quot;</code> の任意要素であり、省略しても XSD 検証は通過します（公式サンプル <code>fx-ex01-fx-spot.xml</code> 等）。">
+            <span class="quiz-option-label">B</span>
+            <span><code>tradeHeader</code> 内に <code>partyTradeInformation</code> が省略されており、必須子要素の定義要件に違反している。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>VersionHistory.model</code>（<code>fpml-shared-5-12.xsd:4857</code>）では <code>version</code> のみが必須であり、<code>effectiveDate</code> は <code>minOccurs=&quot;0&quot;</code> の任意要素です。">
+            <span class="quiz-option-label">C</span>
+            <span>2 つ目の <code>versionedTradeId</code> 内で <code>effectiveDate</code> が省略されており、<code>VersionHistory.model</code> に違反している。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>TradeIdentifiers.model</code> では <code>partyTradeIdentifier</code> は <code>maxOccurs=&quot;unbounded&quot;</code> であり、UTI 用と自社 ID 用など複数ブロックを並べるのが標準パターンです。">
+            <span class="quiz-option-label">D</span>
+            <span>1 つの <code>tradeHeader</code> 内に <code>partyTradeIdentifier</code> が 2 つ記述されており、要素の多重度上限に違反している。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q4: XSD vs Business Rule Boundary -->
+      <article class="quiz-card" data-quiz-id="l02-q4" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q4</span>
+          <span class="quiz-type-tag">仕様レビュー（XSD 検証 vs 業務・参照型ルール）</span>
+        </div>
+        <p class="quiz-prompt">
+          開発中の Booking 変換モジュールが出力した <code>executionAdvice</code> を確認したところ、末尾に <code>&lt;party id="bankA"&gt;</code>・<code>&lt;party id="clientCorp"&gt;</code>・<code>&lt;account id="bookFxFwd"&gt;</code>（<code>accountBeneficiary</code> 付き）が正しく定義されている一方で、<code>partyTradeInformation</code> 内の <code>relatedParty</code> に <strong><code>&lt;partyReference href="bookFxFwd" /&gt;</code></strong>（法人ではなく口座の <code>id</code>）が誤って出力されていました。この XML の <code>fpml-main-5-12.xsd</code> による XSD 検証結果とレビュー判断として正しいものはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>PartyReference</code> の XSD 定義には <code>ecore:reference=&quot;Party&quot;</code> が付いていますが、これはコード生成用の拡張属性であり、XSD 1.0 バリデータによる検証エラーにはなりません。">
+            <span class="quiz-option-label">A</span>
+            <span><code>ecore:reference="Party"</code> の型制約に反するため XSD 検証でエラーとなり、変換時点で自動的に検知される。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>account</code> は <code>party</code> と同格の主体ではなく口座エンティティであり、<code>partyReference</code> に口座 ID を指定する設計は FpML 仕様上誤りです（口座を指定する場合は <code>accountReference</code> を使います）。">
+            <span class="quiz-option-label">B</span>
+            <span>XSD 検証を通過し、FpML 5.12 仕様上も <code>partyReference</code> で <code>account</code> の <code>id</code> を参照して問題ない。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>href</code> の型は XSD 1.0 標準の <code>xsd:IDREF</code>（<code>fpml-shared-5-12.xsd:2844</code>）であるため、文書内に <code>id=&quot;bookFxFwd&quot;</code> が存在する限り要素種別が異なっても <strong>XSD 検証は通過します</strong>。しかし業務・FpML 参照整合性としては明確な誤りであり、Schematron やアプリケーション層で参照先要素型を検証する必要があります。">
+            <span class="quiz-option-label">C</span>
+            <span>XSD の <code>xsd:IDREF</code> 検証は通過するが、参照先要素型の不整合としてアプリ層や Schematron で検知すべき誤りである。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>relatedParty</code> は <code>PartyAndAccountReferences.model</code> を含むため <code>accountReference</code> を任意で併記できますが、必須の <code>partyReference</code> を省いたり <code>account</code> を指したりしても XSD で別種エラーになるわけではありません。">
+            <span class="quiz-option-label">D</span>
+            <span><code>relatedParty</code> には <code>accountReference</code> の同時記述が必須のため、<code>partyReference</code> 単独指定で XSD 検証エラーになる。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q5: XML Builder Exercise -->
+      <article class="quiz-card" data-quiz-id="l02-q5" data-quiz-type="builder"
+        data-explanation-correct="5つのスロットすべてが FpML 5.12 XSD（<code>TradeIdentifier</code>・<code>PartyTradeInformation</code>・<code>Party.model</code>・<code>Account</code>）の必須制約と推奨構造に準拠しています。特に <code>partyTradeIdentifier</code> の <code>issuer</code>/<code>partyReference</code> 使い分け、<code>party</code> 内部への <code>businessUnit</code> 配置、<code>account</code> 内の <code>accountBeneficiary</code>（または <code>servicingParty</code>）必須制約が設計の要点です。"
+        data-explanation-incorrect="要素の配置階層（<code>party</code> 内部か外部か）や必須要素・推奨要素の違いについて、第2節・第3節の定義を確認して再挑戦してください。">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q5</span>
+          <span class="quiz-type-tag">XML 組み立て演習</span>
+        </div>
+        <p class="quiz-prompt">
+          UTI と自社 Booking 属性（Trading Desk・Trader・Trading Book）を含む <code>executionAdvice</code> の抜粋が XSD 準拠かつ FpML 5.12 推奨構造になるよう、5 つの空欄を選択してください。
+        </p>
+
+        <div class="builder-xml">
+          &lt;tradeHeader&gt;<br>
+          &nbsp;&nbsp;&lt;partyTradeIdentifier&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="issuer" data-slot-label="空欄1 (UTI 発行体要素)" aria-label="空欄1 UTI 発行体要素"><option value="">-- 選択 --</option><option value="partyReference">partyReference</option><option value="issuer">issuer</option><option value="sentBy">sentBy</option></select> issuerIdScheme="http://www.fpml.org/coding-scheme/external/iso17442"&gt;5493000SCC07UI6DB380&lt;/...&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;tradeId <select class="builder-select" data-answer="tradeIdScheme" data-slot-label="空欄2 (tradeId の必須属性)" aria-label="空欄2 tradeId の必須属性"><option value="">-- 選択 --</option><option value="idScheme">idScheme</option><option value="tradeIdScheme">tradeIdScheme</option><option value="partyIdScheme">partyIdScheme</option></select>="http://www.fpml.org/coding-scheme/external/unique-transaction-identifier"&gt;UTI20261223FX00001&lt;/tradeId&gt;<br>
+          &nbsp;&nbsp;&lt;/partyTradeIdentifier&gt;<br>
+          &nbsp;&nbsp;&lt;partyTradeInformation&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;partyReference href="bankA" /&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;accountReference href="bookFxFwd" /&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="relatedBusinessUnit" data-slot-label="空欄3 (デスク参照の推奨要素)" aria-label="空欄3 デスク参照の推奨要素"><option value="">-- 選択 --</option><option value="unit">unit</option><option value="relatedParty">relatedParty</option><option value="relatedBusinessUnit">relatedBusinessUnit</option></select>&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;businessUnitReference href="deskFxG10" /&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;role&gt;TradingDesk&lt;/role&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;/...&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;relatedPerson&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;personReference href="traderTaro" /&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;role&gt;Trader&lt;/role&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;/relatedPerson&gt;<br>
+          &nbsp;&nbsp;&lt;/partyTradeInformation&gt;<br>
+          &nbsp;&nbsp;&lt;tradeDate&gt;2026-12-23&lt;/tradeDate&gt;<br>
+          &lt;/tradeHeader&gt;<br>
+          ...<br>
+          &lt;party id="bankA"&gt;<br>
+          &nbsp;&nbsp;&lt;partyId partyIdScheme="http://www.fpml.org/coding-scheme/external/iso17442"&gt;5493000SCC07UI6DB380&lt;/partyId&gt;<br>
+          &nbsp;&nbsp;&lt;<select class="builder-select" data-answer="businessUnit" data-slot-label="空欄4 (party 内の組織単位定義)" aria-label="空欄4 party 内の組織単位定義"><option value="">-- 選択 --</option><option value="relatedBusinessUnit">relatedBusinessUnit</option><option value="businessUnit">businessUnit</option><option value="account">account</option></select> id="deskFxG10"&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;name&gt;FX G10 Forward Desk&lt;/name&gt;<br>
+          &nbsp;&nbsp;&lt;/...&gt;<br>
+          &nbsp;&nbsp;&lt;person id="traderTaro"&gt;&lt;personId&gt;EMP-1024&lt;/personId&gt;&lt;/person&gt;<br>
+          &lt;/party&gt;<br>
+          &lt;account id="bookFxFwd"&gt;<br>
+          &nbsp;&nbsp;&lt;accountId&gt;BOOK-FX-G10-FWD&lt;/accountId&gt;<br>
+          &nbsp;&nbsp;&lt;accountType&gt;House&lt;/accountType&gt;<br>
+          &nbsp;&nbsp;&lt;<select class="builder-select" data-answer="accountBeneficiary" data-slot-label="空欄5 (account 内の必須参照要素)" aria-label="空欄5 account 内の必須参照要素"><option value="">-- 選択 --</option><option value="partyReference">partyReference</option><option value="accountBeneficiary">accountBeneficiary</option><option value="relatedParty">relatedParty</option></select> href="bankA" /&gt;<br>
+          &lt;/account&gt;
+        </div>
+
+        <div class="builder-actions">
+          <button type="button" class="btn btn-primary builder-check">解答を判定する</button>
+          <button type="button" class="btn btn-secondary builder-reset">やり直す</button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+    </section>
+
+    <section class="source-box" aria-label="推奨一次ソース">
+      <h2>推奨一次ソース（確認先）</h2>
+      <ul>
+        <li><strong>ワークスペース XSD（最優先の一次根拠）</strong>:
+          <code>confirmation-5-12_xml/confirmation/fpml-doc-5-12.xsd</code>（<code>LinkedTrade</code> :552、<code>PartyTradeIdentifier</code> :783、<code>PartyTradeInformation</code> :839、<code>Trade</code> :1446、<code>TradeHeader</code> :1578、<code>TradeIdentifier</code> :1608、<code>Trader</code> :1743、<code>VersionedTradeId</code> :1822、<code>GlobalTradeIdentifiers.model</code> :1913、<code>TradeIdentifiers.model</code> :1966）および
+          <code>fpml-shared-5-12.xsd</code>（<code>Account</code> :150、<code>BusinessUnit</code> :788、<code>IssuerId</code> :2152、<code>OnBehalfOf</code> :2676、<code>Party</code> :2780、<code>Person</code> :3071、<code>RelatedBusinessUnit</code> :3427、<code>RelatedParty</code> :3441、<code>RelatedPerson</code> :3456、<code>TradeId</code> :4238、<code>IssuerTradeId.model</code> :4447、<code>PartiesAndAccounts.model</code> :4508、<code>Party.model</code> :4526、<code>PartyAndAccountReferences.model</code> :4563、<code>VersionHistory.model</code> :4857）。</li>
+        <li><strong>ワークスペース公式サンプル XML</strong>:
+          <code>confirmation-5-12_xml/confirmation/business-processes/confirmation/msg-ex17-two-sided-swap-roles-accounts.xml</code>（<code>relatedParty</code>・<code>account</code>）、
+          <code>confirmation-5-12_xml/confirmation/products/fx-derivatives/fx-ex29-fx-swap-with-multiple-identifiers.xml</code>（複数 USI/UTI の共存）、
+          <code>confirmation-5-12_xml/confirmation/products/fx-derivatives/fx-ex26-fxswap-multiple-USIs.xml</code>（USI と当事者 ID の共存）、
+          <code>confirmation-5-12_xml/confirmation/business-processes/execution-advice/msg-ex68-execution-advice-warrant.xml</code>（<code>versionedTradeId</code>・<code>relatedBusinessUnit</code>・<code>relatedPerson</code>・<code>party/businessUnit</code>・<code>party/person</code>）。</li>
+        <li><strong>関連リファレンス</strong>:
+          <a href="../reference/glossary.html">用語・XSD グロッサリ</a> /
+          <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a></li>
+      </ul>
+    </section>
+
+    <section class="followup-box" aria-label="質問の案内">
+      <h2>疑問点があればエージェントに質問してください</h2>
+      <p>
+        「自社の多層的な Book 階層（例：Division &rarr; Desk &rarr; Book &rarr; Sub-book）を <code>businessUnit</code> と <code>account</code> にどう割り振るべきか」「<code>uniqueTransactionIdentifier</code> 要素と <code>partyTradeIdentifier</code> 内 UTI の使い分け基準は」「Sales Margin を <code>quote</code> に載せる場合と B2B 内部取引に分ける場合の損益・規制報告への影響は」など、実務に引き寄せた疑問や深掘りしたい点があれば、そのままチャットで質問してください。
+      </p>
+    </section>
+
+    <footer class="lesson-footer">
+      <div class="lesson-pager">
+        <a href="0001-confirmation-view-and-message-structure.html">&larr; 前へ: L01 Confirmation View の位置づけとメッセージ基本構造</a>
+        <a href="0003-references-dates-and-settlement.html">次へ: L03 参照構造・日付慣行・決済情報 &rarr;</a>
+      </div>
+      <div class="site-disclaimer">
+        <p><strong>免責事項 (Disclaimer)</strong>: 本ドキュメントは個人の学習・研究目的でAIエージェント（Google Gemini）を用いて生成された私的な資料であり、「現状有姿（AS IS）」で提供されます。作成者は記載内容の正確性・完全性・最新性を保証せず、金融取引・法務・投資等の専門的助言を提供するものではありません。本情報の利用により生じたいかなる損害についても、作成者は一切の責任を負いません。</p>
+      </div>
+    </footer>
+  </main>
+
+  <script src="../assets/quiz.js"></script>
+</body>
+</html>

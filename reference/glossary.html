@@ -12,9 +12,10 @@
       <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
       <div class="site-nav-links">
         <a href="../lessons/index.html">レッスン一覧</a>
-        <a href="../lessons/0001-confirmation-view-and-message-structure.html">L01 メッセージ基本構造</a>
+        <a href="../lessons/0003-references-dates-and-settlement.html">最新: L03</a>
         <a href="glossary.html" class="active">用語・XSD グロッサリ</a>
         <a href="lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
+        <a href="fx-xml-patterns.html">FX XML テンプレート集</a>
       </div>
     </div>
   </nav>
@@ -23,7 +24,7 @@
     <header class="lesson-header">
       <div class="lesson-meta">
         <span class="badge badge-ref">Reference 01</span>
-        <span class="badge badge-time">最終更新: L01 時点</span>
+        <span class="badge badge-time">最終更新: L03 時点</span>
       </div>
       <h1>FX / ISDA 業務語 &harr; FpML 5.12 要素・型グロッサリ</h1>
       <p class="lesson-subtitle">レッスンの進行に合わせて追記される、業務概念と FpML 5.12 Confirmation View XSD 定義の対照クイックリファレンス</p>
@@ -150,14 +151,147 @@
             <td><code>CorrelationAndSequence.model</code> を構成するワークフロー追跡 ID と連番。グループ全体は任意だが、<code>correlationId</code> を記述する場合は <code>sequenceNumber</code>（正の整数）も必ず併記する。</td>
             <td><a href="../lessons/0001-confirmation-view-and-message-structure.html">L01</a></td>
           </tr>
+          <tr>
+            <td>取引骨格</td>
+            <td><code>trade</code> (<code>Trade</code>)</td>
+            <td><code>fpml-doc-5-12.xsd:1446</code></td>
+            <td>個々の取引を表す中核型。必須の <code>tradeHeader</code> と <code>product</code>（FX では <code>fxSingleLeg</code> 等）に加え、任意の <code>otherPartyPayment</code>・<code>brokerPartyReference</code>・<code>documentation</code> 等を持つ。</td>
+            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
+          </tr>
+          <tr>
+            <td>取引骨格</td>
+            <td><code>tradeHeader</code> (<code>TradeHeader</code>)</td>
+            <td><code>fpml-doc-5-12.xsd:1578</code></td>
+            <td>商品非依存の取引メタデータ。<code>TradeIdentifiers.model</code>（必須）→ <code>partyTradeInformation</code>（任意・複数）→ <code>tradeDate</code>（必須）→ <code>clearedDate</code>（任意）の順で構成。</td>
+            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
+          </tr>
+          <tr>
+            <td>識別子</td>
+            <td><code>partyTradeIdentifier</code><br>(<code>PartyTradeIdentifier</code> / <code>TradeIdentifier</code>)</td>
+            <td><code>fpml-doc-5-12.xsd:783</code><br><code>:1608</code></td>
+            <td>取引識別子ブロック。先頭が <code>xsd:choice</code> になっており、<code>IssuerTradeId.model</code>（<code>issuer</code>＋<code>tradeId</code>）と当事者採番（<code>partyReference</code>＋任意 <code>accountReference</code>＋<code>tradeId</code>/<code>versionedTradeId</code>）は同一ブロック内で排他。</td>
+            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
+          </tr>
+          <tr>
+            <td>識別子</td>
+            <td><code>IssuerTradeId.model</code> / <code>GlobalTradeIdentifiers.model</code></td>
+            <td><code>fpml-shared-5-12.xsd:4447</code><br><code>fpml-doc-5-12.xsd:1913</code></td>
+            <td>USI / UTI のような 2 パートグローバル識別子（<code>issuer</code>＋<code>tradeId</code>）のモデル。<code>tradeIdScheme</code> 属性は必須。<code>tradeHeader</code> 直下の <code>uniqueSwapIdentifier</code> / <code>uniqueTransactionIdentifier</code> または <code>partyTradeIdentifier</code> 内で用いる。</td>
+            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
+          </tr>
+          <tr>
+            <td>識別子</td>
+            <td><code>versionedTradeId</code> (<code>VersionedTradeId</code>)</td>
+            <td><code>fpml-doc-5-12.xsd:1822</code><br><code>fpml-shared-5-12.xsd:4857</code></td>
+            <td>バージョン番号付き取引 ID（<code>tradeId</code>＋必須の <code>version</code>＋任意の <code>effectiveDate</code>）。社内フロント／バック間の版数管理に有用だが、規制報告ビューでは社内連携以外では避ける旨の注釈あり。</td>
+            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
+          </tr>
+          <tr>
+            <td>識別子</td>
+            <td><code>linkedTrade</code> (<code>LinkedTrade</code>)</td>
+            <td><code>fpml-doc-5-12.xsd:552</code><br><code>:824</code></td>
+            <td>ブロック取引・親取引・ヘッジ取引等の関連取引リンク（<code>linkType</code>＋<code>linkId</code>）。旧来の <code>linkId</code>・<code>blockTradeId</code>・<code>originatingTradeId</code> 等に代わり新規実装で推奨されている。</td>
+            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
+          </tr>
+          <tr>
+            <td>Booking 属性</td>
+            <td><code>partyTradeInformation</code><br>(<code>PartyTradeInformation</code>)</td>
+            <td><code>fpml-doc-5-12.xsd:839</code></td>
+            <td>当事者ごとの付加情報。<code>partyReference</code>（＋任意 <code>accountReference</code>）を起点に <code>relatedParty</code>・<code>relatedBusinessUnit</code>・<code>relatedPerson</code>・<code>executionDateTime</code>・<code>timestamps</code>・規制報告区分等を保持する。</td>
+            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
+          </tr>
+          <tr>
+            <td>Booking 属性</td>
+            <td><code>relatedParty</code> / <code>relatedBusinessUnit</code> / <code>relatedPerson</code></td>
+            <td><code>fpml-shared-5-12.xsd:3441</code><br><code>:3427</code>, <code>:3456</code></td>
+            <td><code>partyTradeInformation</code> 内で法人・組織（Desk）・個人（Trader / Sales）にロールを付与する参照構造。旧要素 <code>unit</code> は非推奨、<code>trader</code> より <code>relatedPerson</code> の利用が推奨されている。</td>
+            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
+          </tr>
+          <tr>
+            <td>主体・口座</td>
+            <td><code>party</code> (<code>Party</code> / <code>Party.model</code>)</td>
+            <td><code>fpml-shared-5-12.xsd:2780</code><br><code>:4526</code></td>
+            <td>メッセージ末尾に配置する法人エンティティ定義。<code>id</code> 属性と <code>partyId</code>（<code>partyIdScheme</code> 必須）が必須。所属する <code>businessUnit</code>（デスク等、<code>:788</code>）と <code>person</code>（個人、<code>:3071</code>）は <code>party</code> の子要素として定義する。</td>
+            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
+          </tr>
+          <tr>
+            <td>主体・口座</td>
+            <td><code>account</code> (<code>Account</code>)</td>
+            <td><code>fpml-shared-5-12.xsd:150</code></td>
+            <td>メッセージ末尾に配置する口座・Trading Book（<code>accountType="House"</code>）定義。<code>id</code> 属性・<code>accountId</code>（1..&infin;）に加え、<code>accountBeneficiary</code> または <code>servicingParty</code> の少なくとも一方が必須。</td>
+            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
+          </tr>
+          <tr>
+            <td>Booking 論点</td>
+            <td><strong>Trading Book / Sales Margin</strong></td>
+            <td><code>fpml-shared-5-12.xsd:150, 2685</code><br><code>fpml-business-events-5-12.xsd:1548</code></td>
+            <td>FpML 標準に専用要素はない。Trading Book は <code>account</code>（<code>House</code>）＋ <code>accountReference</code> で表現するのが基本。Sales Margin は対外 Confirmation には含めず、社内 <code>executionAdvice/quote</code>（<code>BasicQuotation</code>）や B2B 取引分解等で扱う。</td>
+            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
+          </tr>
+          <tr>
+            <td>参照構造</td>
+            <td><code>Reference</code> / <code>DateReference</code> / <code>PaymentReference</code></td>
+            <td><code>fpml-shared-5-12.xsd:3378</code><br><code>:1231</code>, <code>:3015</code></td>
+            <td>文書内 <code>id</code> 要素を指す <code>href</code>（<code>xsd:IDREF</code> 必須）ポインタ基底型と派生型。XSD 1.0 は参照先 ID の存在のみ検証し、要素型の一致（例：<code>businessCentersReference</code> が日付を指す誤り）は Schematron やアプリ層で検査する。</td>
+            <td><a href="../lessons/0003-references-dates-and-settlement.html">L03</a></td>
+          </tr>
+          <tr>
+            <td>日付・営業日</td>
+            <td><code>BusinessDayAdjustments</code> / <code>BusinessDayConventionEnum</code></td>
+            <td><code>fpml-shared-5-12.xsd:764</code><br><code>fpml-enum-5-12.xsd:192</code></td>
+            <td>非営業日の調整規約（<code>FOLLOWING</code>・<code>MODFOLLOWING</code>・<code>PRECEDING</code>・<code>NONE</code> 等）と任意の <code>businessCenters</code> / <code>businessCentersReference</code>。<code>MODFOLLOWING</code> 等でカレンダー省略、または <code>NONE</code> でカレンダー併記は XSD を通過するが業務ルール違反。</td>
+            <td><a href="../lessons/0003-references-dates-and-settlement.html">L03</a></td>
+          </tr>
+          <tr>
+            <td>日付・営業日</td>
+            <td><code>BusinessCenters</code> / <code>BusinessCentersReference</code> / <code>BusinessCenterTime</code></td>
+            <td><code>fpml-shared-5-12.xsd:707</code><br><code>:724</code>, <code>:734</code></td>
+            <td>4 文字の金融センターコード（<code>JPTO</code>・<code>USNY</code>・<code>GBLO</code>・<code>EUTA</code> 等）の集合定義・参照と、金融センター基準の時刻（<code>hourMinuteTime</code>＋<code>businessCenter</code>、オプションのカットオフ時刻や NDF Fixing 時刻に使用）。</td>
+            <td><a href="../lessons/0003-references-dates-and-settlement.html">L03</a></td>
+          </tr>
+          <tr>
+            <td>日付・営業日</td>
+            <td><code>AdjustableDate</code> / <code>AdjustableOrRelativeDate</code> / <code>RelativeDateOffset</code></td>
+            <td><code>fpml-shared-5-12.xsd:294</code><br><code>:401</code>, <code>:3470</code></td>
+            <td>調整可能な明示日付（<code>unadjustedDate</code>＋<code>dateAdjustments</code>）または基準日からの相対オフセット（<code>periodMultiplier</code>・<code>period</code>・<code>dayType</code>・<code>dateRelativeTo</code>）。FX Spot/Fwd の <code>valueDate</code> は単純な <code>xsd:date</code>、オプションのプレミアム支払日等は調整可能日付を用いる。</td>
+            <td><a href="../lessons/0003-references-dates-and-settlement.html">L03</a></td>
+          </tr>
+          <tr>
+            <td>決済情報 (SSI)</td>
+            <td><code>SettlementInformation</code> / <code>StandardSettlementStyleEnum</code></td>
+            <td><code>fpml-shared-5-12.xsd:3780</code><br><code>fpml-enum-5-12.xsd:4043</code></td>
+            <td><code>standardSettlementStyle</code>（<code>Standard</code> / <code>Net</code> / <code>StandardAndNet</code>）と明示的な <code>settlementInstruction</code> の <code>xsd:choice</code>。両者を同一ブロックに並記すると XSD 違反となる。</td>
+            <td><a href="../lessons/0003-references-dates-and-settlement.html">L03</a></td>
+          </tr>
+          <tr>
+            <td>決済情報 (SSI)</td>
+            <td><code>SettlementInstruction</code> / <code>RoutingIdentification.model</code></td>
+            <td><code>fpml-shared-5-12.xsd:3797</code><br><code>:4764</code></td>
+            <td><code>settlementMethod</code> &rarr; <code>correspondentInformation</code> &rarr; <code>intermediaryInformation</code>（<code>intermediarySequenceNumber</code> 必須）&rarr; <code>beneficiaryBank</code> &rarr; <code>beneficiary</code>（必須）&rarr; <code>splitSettlement</code> の順で送金経路を記述。銀行指定は <code>routingIds</code> / <code>routingExplicitDetails</code> / <code>routingIdsAndExplicitDetails</code> の 3 択。</td>
+            <td><a href="../lessons/0003-references-dates-and-settlement.html">L03</a></td>
+          </tr>
+          <tr>
+            <td>決済情報 (SSI)</td>
+            <td><code>SplitSettlement</code> / <code>PaymentDetails</code></td>
+            <td><code>fpml-shared-5-12.xsd:3947</code><br><code>:2993</code></td>
+            <td><code>splitSettlement</code> は 1 本の支払を複数受取口座へ分割する構造。<code>paymentDetails</code> は <code>executionAdvice</code> 配下で <code>paymentReference</code> により取引内支払と紐付け、<code>grossCashflow</code> や SSI を分離伝達するコンテナ。</td>
+            <td><a href="../lessons/0003-references-dates-and-settlement.html">L03</a></td>
+          </tr>
+          <tr>
+            <td>Booking 論点</td>
+            <td><strong>Inter-desk / Back-to-Back (B2B) 取引</strong></td>
+            <td><code>fpml-shared-5-12.xsd:150, 2685</code><br><code>fpml-doc-5-12.xsd:552</code></td>
+            <td>同一法人内のデスク・ブック間取引は、同一 <code>party</code>（自社 LEI）＋異なる House <code>accountReference</code> で表現するのが法的実体に忠実。顧客取引との紐付けには <code>linkedTrade</code> を使い、外部送金防止のため内部取引には外部 SSI を載せず <code>settlementInformation</code> を省略する。</td>
+            <td><a href="../lessons/0003-references-dates-and-settlement.html">L03</a></td>
+          </tr>
         </tbody>
       </table>
     </div>
 
     <footer class="lesson-footer">
       <div class="lesson-pager">
-        <a href="../lessons/0001-confirmation-view-and-message-structure.html">&larr; L01 メッセージ基本構造へ戻る</a>
-        <a href="lifecycle-matrix.html">ライフサイクル対応マトリクスを見る &rarr;</a>
+        <a href="../lessons/0003-references-dates-and-settlement.html">&larr; L03 参照構造・日付慣行・決済情報へ戻る</a>
+        <a href="fx-xml-patterns.html">FX XML テンプレート集を見る &rarr;</a>
       </div>
       <div class="site-disclaimer">
         <p><strong>免責事項 (Disclaimer)</strong>: 本ドキュメントは個人の学習・研究目的でAIエージェント（Google Gemini）を用いて生成された私的な資料であり、「現状有姿（AS IS）」で提供されます。作成者は記載内容の正確性・完全性・最新性を保証せず、金融取引・法務・投資等の専門的助言を提供するものではありません。本情報の利用により生じたいかなる損害についても、作成者は一切の責任を負いません。</p>
