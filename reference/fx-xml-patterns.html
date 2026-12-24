@@ -12,7 +12,7 @@
       <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
       <div class="site-nav-links">
         <a href="../lessons/index.html">レッスン一覧</a>
-        <a href="../lessons/0007-fx-option-and-strategy-package.html">最新: L07</a>
+        <a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">最新: L08</a>
         <a href="glossary.html">用語・XSD グロッサリ</a>
         <a href="lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
         <a href="fx-xml-patterns.html" class="active">FX XML テンプレート集</a>
@@ -24,7 +24,7 @@
     <header class="lesson-header">
       <div class="lesson-meta">
         <span class="badge badge-ref">Reference 03</span>
-        <span class="badge badge-time">最終更新: L07 時点（Module 2 完了：全コア FX 商品＋Strategy / TradePackage 収録）</span>
+        <span class="badge badge-time">最終更新: L08 時点（P16 訂正・撤回・Withdrawal・Cancel &amp; Rebook 収録）</span>
       </div>
       <h1>FX 最小有効 XML テンプレート集（<code>fpml-main-5-12.xsd</code> 検証済み）</h1>
       <p class="lesson-subtitle">FpML 5.12 Confirmation View における主要メッセージ骨格・FX 商品・ライフサイクルイベントの最小有効テンプレート集。掲載する完全 XML はすべて公式 XSD で検証済み</p>
@@ -134,10 +134,16 @@
               <td><span class="tag-yes">公開済み（L07）</span></td>
             </tr>
             <tr>
-              <td><strong>P16〜P21</strong></td>
-              <td><span class="lesson-muted">ポストトレード・FX 期中イベント別テンプレート（訂正取消・Amendment・Termination・Novation・Allocation・Fixing・Barrier・Exercise）</span></td>
-              <td><code>isCorrection</code> / <code>*Retracted</code> / <code>amendment</code> / <code>termination</code> / <code>novation</code> / <code>optionEvent</code> / <code>optionExercise</code></td>
-              <td><span class="tag-planned">L08〜L14 で追記予定</span></td>
+              <td><strong>P16</strong></td>
+              <td><a href="#p16-correction-retract-withdrawal">訂正・撤回・取引取消・Cancel &amp; Rebook（<code>isCorrection</code> / <code>*Retracted</code> / <code>withdrawal</code> / <code>linkedTrade</code>）</a></td>
+              <td><code>executionAdvice</code> / <code>executionAdviceRetracted</code> / <code>requestConfirmation</code>（<code>withdrawal</code>）</td>
+              <td><span class="tag-yes">公開済み（L08）</span></td>
+            </tr>
+            <tr>
+              <td><strong>P17〜P21</strong></td>
+              <td><span class="lesson-muted">ポストトレード・FX 期中イベント別テンプレート（Amendment・Termination・Novation・Allocation・Fixing・Barrier・Exercise）</span></td>
+              <td><code>amendment</code> / <code>termination</code> / <code>novation</code> / <code>requestAllocation</code> / <code>observation</code> / <code>optionEvent</code> / <code>optionExercise</code></td>
+              <td><span class="tag-planned">L09〜L14 で追記予定</span></td>
             </tr>
           </tbody>
         </table>
@@ -1393,9 +1399,111 @@
       </div>
     </section>
 
+    <section id="p16-correction-retract-withdrawal">
+      <h2>P16: 訂正・撤回・取引取消・Cancel &amp; Rebook テンプレート（L08）</h2>
+      <p>
+        同一ワークフロー（<code>correlationId</code>）上の誤記訂正（<code>isCorrection="true"</code>）とメッセージ撤回（<code>executionAdviceRetracted</code>）、登録済み取引の取消イベント（<code>withdrawal</code>）、および Cancel &amp; Rebook の再約定紐付け（<code>linkedTrade</code>）の最小有効パターンです（解説は <a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">L08</a> を参照）。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>P16A: メッセージ撤回（executionAdviceRetracted、最小構成・isCorrection なし）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdviceRetracted</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-P16A-0002<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>MID-BACK-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T09:30:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-P16A-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>2<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+<span class="xml-tag">&lt;/executionAdviceRetracted&gt;</span></code></pre>
+      </div>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>P16B: 登録済み FX 取引の取消イベント（requestConfirmation / withdrawal）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-P16B-WDR01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T11:05:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-P16B-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;withdrawal&gt;</span>
+    <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;versionedTradeId&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0088<span class="xml-tag">&lt;/tradeId&gt;</span>
+        <span class="xml-tag">&lt;version&gt;</span>2<span class="xml-tag">&lt;/version&gt;</span>
+      <span class="xml-tag">&lt;/versionedTradeId&gt;</span>
+    <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+    <span class="xml-tag">&lt;effectiveDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/effectiveDate&gt;</span>
+    <span class="xml-tag">&lt;requestedAction&gt;</span>RetainRecords<span class="xml-tag">&lt;/requestedAction&gt;</span>
+    <span class="xml-tag">&lt;reason&gt;</span>BookedInError<span class="xml-tag">&lt;/reason&gt;</span>
+  <span class="xml-tag">&lt;/withdrawal&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>213800QILIUD4ROSUO03<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>P16C: Cancel &amp; Rebook の再約定配信（executionAdvice / originatingEvent / linkedTrade）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdvice</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-P16C-RBK01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>MID-BACK-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T11:06:30Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-P16C-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;originatingEvent&gt;</span>Trade<span class="xml-tag">&lt;/originatingEvent&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;versionedTradeId&gt;</span>
+          <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0089<span class="xml-tag">&lt;/tradeId&gt;</span>
+          <span class="xml-tag">&lt;version&gt;</span>1<span class="xml-tag">&lt;/version&gt;</span>
+        <span class="xml-tag">&lt;/versionedTradeId&gt;</span>
+        <span class="xml-tag">&lt;linkedTrade&gt;</span>
+          <span class="xml-tag">&lt;linkType</span> <span class="xml-attr">linkTypeScheme</span>=<span class="xml-val">"http://www.banka.example.com/coding-scheme/link-type"</span><span class="xml-tag">&gt;</span>CancelledAndRebookedFrom<span class="xml-tag">&lt;/linkType&gt;</span>
+          <span class="xml-tag">&lt;linkId</span> <span class="xml-attr">linkIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0088<span class="xml-tag">&lt;/linkId&gt;</span>
+        <span class="xml-tag">&lt;/linkedTrade&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency1&gt;</span><span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyC"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>5000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span><span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency2&gt;</span><span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyC"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>765250000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span><span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+      <span class="xml-tag">&lt;valueDate&gt;</span>2027-03-26<span class="xml-tag">&lt;/valueDate&gt;</span>
+      <span class="xml-tag">&lt;exchangeRate&gt;</span><span class="xml-tag">&lt;quotedCurrencyPair&gt;</span><span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span><span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span><span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span><span class="xml-tag">&lt;rate&gt;</span>153.05<span class="xml-tag">&lt;/rate&gt;</span><span class="xml-tag">&lt;/exchangeRate&gt;</span>
+    <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyC"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>529900T8BM49AURSDO55<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/executionAdvice&gt;</span></code></pre>
+      </div>
+    </section>
+
     <footer class="lesson-footer">
       <div class="lesson-pager">
-        <a href="../lessons/0007-fx-option-and-strategy-package.html">&larr; L07 FX Option・Strategy・Package へ戻る</a>
+        <a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">&larr; L08 訂正・取消・バージョン管理 へ戻る</a>
         <a href="glossary.html">用語・XSD グロッサリを見る &rarr;</a>
       </div>
       <div class="site-disclaimer">

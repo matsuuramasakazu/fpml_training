@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 08: 訂正・取消・バージョン管理の設計 | FpML 5.12 × FX Booking</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+
+<body>
+  <nav class="site-nav" aria-label="サイトナビゲーション">
+    <div class="site-nav-inner">
+      <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
+      <div class="site-nav-links">
+        <a href="index.html">レッスン一覧</a>
+        <a href="0007-fx-option-and-strategy-package.html">L07</a>
+        <a href="0008-correction-retraction-withdrawal-and-versioning.html" class="active">L08 訂正・取消・バージョン管理</a>
+        <a href="../reference/glossary.html">用語・XSD グロッサリ</a>
+        <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
+        <a href="../reference/fx-xml-patterns.html">FX XML テンプレート集</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page-container">
+    <header class="lesson-header">
+      <div class="lesson-meta">
+        <span class="badge badge-module">Module 3: 汎用ポストトレード・ライフサイクルとメッセージ制御</span>
+        <span class="badge badge-time">目安時間: 20〜25分</span>
+      </div>
+      <h1>Lesson 08: 訂正・取消・バージョン管理の設計</h1>
+      <p class="lesson-subtitle">
+        <code>isCorrection</code>・<code>*Retracted</code>・<code>withdrawal</code>・<code>versionedTradeId</code> の XSD
+        構造と役割境界を整理し、フロント Booking 実務における Correction・Amendment・Cancel &amp; Rebook の使い分けと下流整合を設計する
+      </p>
+    </header>
+
+    <section class="objectives-box" aria-label="到達目標">
+      <h2>このレッスンの到達目標</h2>
+      <ul>
+        <li><code>CorrectableRequestMessage</code> の
+          <code>isCorrection</code>・<code>correlationId</code>・<code>sequenceNumber</code>
+          と、<code>NonCorrectableRequestMessage</code> 継承の <code>*Retracted</code>
+          メッセージ群（<code>requestConfirmationRetracted</code>・<code>executionRetracted</code>・<code>executionAdviceRetracted</code>）の構造差を
+          XSD に基づいて説明できる。
+        </li>
+        <li>メッセージ単位の撤回（<code>*Retracted</code>）と、ポストトレードイベントとしての取引取消（<code>withdrawal</code>）の適用場面の違いを区別し、XSD 準拠の XML
+          を設計できる。</li>
+        <li><code>messageId</code>・<code>sequenceNumber</code>・<code>versionedTradeId</code>（<code>version</code> /
+          <code>effectiveDate</code>）の 3 軸を分離し、フロント Booking 実務の
+          <strong>Correction（誤記訂正）</strong>・<strong>Amendment（経済条件変更）</strong>・<strong>Cancel &amp;
+            Rebook（取消再約定）</strong> に適切なメッセージ列を選定できる。
+        </li>
+      </ul>
+    </section>
+
+    <div class="callout callout-note">
+      <div class="callout-title">Module 3 の一次ソースとサンプル XML の扱いについて</div>
+      <p style="margin-bottom:0;">
+        ワークスペース内の公式サンプル（<code>business-processes/</code>）では、訂正・取消・ポストトレードイベント群は主に IRS / CDS / Equity
+        を題材に収録されています（例：<code>msg-ex63</code> / <code>msg-ex64</code>、<code>msg-ex52</code> /
+        <code>msg-ex53</code>、<code>msg-ex54</code> / <code>msg-ex55</code>）。本レッスンではこれら公式サンプルと XSD 定義を一次根拠として明示したうえで、FX
+        商品（<code>fxSingleLeg</code> 等）へ適用し <code>fpml-main-5-12.xsd</code> で検証した完全 XML を併記します。
+      </p>
+    </div>
+
+    <section>
+      <h2>1. メッセージ訂正（<code>isCorrection</code>）と撤回（<code>*Retracted</code>）の XSD 構造</h2>
+      <p>
+        FpML 5.12 Confirmation View では、あるビジネス処理（約定確認、執行通知、下流への約定・イベント配信）を開始する主要メッセージは
+        <strong><code>CorrectableRequestMessage</code></strong>（<span
+          class="xsd-ref">fpml-msg-5-12.xsd:30</span>）を継承し、後日その送信内容を訂正（Correction）または撤回（Retraction）できる設計になっています。一方、送信済みリクエスト自体を撤回する
+        <strong><code>*Retracted</code></strong> メッセージ群は
+        <strong><code>NonCorrectableRequestMessage</code></strong>（<span
+          class="xsd-ref">fpml-msg-5-12.xsd:186</span>）を継承し、<code>isCorrection</code>
+        を持たない（撤回メッセージ自体を再訂正・再撤回しない）非対称構造を採ります。
+      </p>
+
+      <div class="diagram-box" role="img" aria-label="同一 correlationId 上の初回送信・訂正・撤回メッセージの流れと基底型の構造差">
+        <svg viewBox="0 0 860 378" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:840px;margin:0 auto;">
+          <defs>
+            <marker id="arr-flow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155" />
+            </marker>
+          </defs>
+          <rect x="10" y="10" width="840" height="358" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.3"/>
+          <text x="24" y="33" font-size="12.5" font-weight="700" fill="#0f172a">同一ワークフロー（correlationId = "CORR-FX-2026-01"）上のメッセージ遷移と基底型の違い</text>
+
+          <!-- Step 1: Initial -->
+          <rect x="24" y="52" width="248" height="162" rx="6" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5" />
+          <text x="36" y="72" font-size="11" font-weight="700" fill="#1e3a8a">1. 初回送信（Initiation / Event）</text>
+          <text x="36" y="92" font-size="9.6" font-family="monospace" fill="#1e293b">&lt;executionAdvice&gt;</text>
+          <text x="36" y="109" font-size="9.2" font-family="monospace" fill="#475569">基底: CorrectableRequestMessage</text>
+          <text x="36" y="129" font-size="9.4" font-family="monospace" fill="#0f172a">messageId     : ADV-001</text>
+          <text x="36" y="146" font-size="9.4" font-weight="700" font-family="monospace" fill="#1d4ed8">isCorrection  : false</text>
+          <text x="36" y="163" font-size="9.4" font-weight="700" font-family="monospace" fill="#1d4ed8">correlationId : CORR-FX-2026-01</text>
+          <text x="36" y="180" font-size="9.4" font-weight="700" font-family="monospace" fill="#1d4ed8">sequenceNumber: 1</text>
+          <text x="36" y="200" font-size="9.1" fill="#334155">イベント本体・party は必須</text>
+
+          <!-- Arrow 1 -> 2 -->
+          <line x1="272" y1="133" x2="306" y2="133" stroke="#334155" stroke-width="1.6" marker-end="url(#arr-flow)" />
+          <text x="275" y="123" font-size="9.2" font-weight="700" fill="#334155">誤記訂正</text>
+
+          <!-- Step 2: Correction -->
+          <rect x="308" y="52" width="248" height="162" rx="6" fill="#fefce8" stroke="#b45309" stroke-width="1.5" />
+          <text x="320" y="72" font-size="11" font-weight="700" fill="#92400e">2. 訂正送信（Correction）</text>
+          <text x="320" y="92" font-size="9.6" font-family="monospace" fill="#1e293b">&lt;executionAdvice&gt;</text>
+          <text x="320" y="109" font-size="9.2" font-family="monospace" fill="#475569">基底: CorrectableRequestMessage</text>
+          <text x="320" y="129" font-size="9.4" font-family="monospace" fill="#0f172a">messageId     : ADV-002（新規採番）</text>
+          <text x="320" y="146" font-size="9.4" font-weight="700" font-family="monospace" fill="#b45309">isCorrection  : true</text>
+          <text x="320" y="163" font-size="9.4" font-weight="700" font-family="monospace" fill="#b45309">correlationId : CORR-FX-2026-01</text>
+          <text x="320" y="180" font-size="9.4" font-weight="700" font-family="monospace" fill="#b45309">sequenceNumber: 2（単調増加）</text>
+          <text x="320" y="200" font-size="9.1" fill="#334155">訂正後の全スナップショットを再送</text>
+
+          <!-- Arrow 2 -> 3 -->
+          <line x1="556" y1="133" x2="590" y2="133" stroke="#334155" stroke-width="1.6" marker-end="url(#arr-flow)" />
+          <text x="559" y="123" font-size="9.2" font-weight="700" fill="#334155">送信撤回</text>
+
+          <!-- Step 3: Retracted -->
+          <rect x="592" y="52" width="244" height="162" rx="6" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.5" />
+          <text x="604" y="72" font-size="11" font-weight="700" fill="#991b1b">3. メッセージ撤回（Retraction）</text>
+          <text x="604" y="92" font-size="9.6" font-family="monospace" fill="#1e293b">&lt;executionAdviceRetracted&gt;</text>
+          <text x="604" y="109" font-size="9.2" font-family="monospace" fill="#475569">基底: NonCorrectableRequestMessage</text>
+          <text x="604" y="129" font-size="9.4" font-family="monospace" fill="#0f172a">messageId     : ADV-003（新規採番）</text>
+          <text x="604" y="146" font-size="9.4" font-weight="700" font-family="monospace" fill="#b91c1c">isCorrection  : 存在しない（禁止）</text>
+          <text x="604" y="163" font-size="9.4" font-weight="700" font-family="monospace" fill="#b91c1c">correlationId : CORR-FX-2026-01</text>
+          <text x="604" y="180" font-size="9.4" font-weight="700" font-family="monospace" fill="#b91c1c">sequenceNumber: 3（単調増加）</text>
+          <text x="604" y="200" font-size="9.1" fill="#334155">イベント本体・party とも省略可</text>
+
+          <!-- Bottom note panel -->
+          <rect x="24" y="232" width="812" height="120" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+          <text x="38" y="254" font-size="10.8" font-weight="700" fill="#0f172a">XSD 構造上の要点（fpml-msg-5-12.xsd:30, :186, :336, :611, :733）</text>
+          <text x="38" y="275" font-size="9.6" fill="#334155">&bull; 訂正・撤回対象の特定：RequestMessageHeader に inReplyTo はなく、同一の correlationId と単調増加する sequenceNumber で紐付ける。</text>
+          <text x="38" y="294" font-size="9.6" fill="#334155">&bull; CorrectableRequestMessage の子要素順：header、validation（省略可）、isCorrection（必須）、CorrelationAndSequence.model（省略可）、onBehalfOf（省略可）。</text>
+          <text x="38" y="313" font-size="9.6" fill="#334155">&bull; CorrelationAndSequence.model（:611）を含める場合、correlationId と sequenceNumber（xsd:positiveInteger、1 以上）はセットで必須となる。</text>
+          <text x="38" y="332" font-size="9.6" fill="#334155">&bull; NonCorrectableRequestMessage（*Retracted の基底型）は isCorrection を持たず、header の直後に（validation を挟み）correlationId・sequenceNumber を置く。</text>
+        </svg>
+        <div class="diagram-caption">図1: 同一 <code>correlationId</code>
+          上での初回送信・誤記訂正（<code>isCorrection=true</code>）・撤回（<code>*Retracted</code>）のメッセージ遷移と基底型の違い</div>
+      </div>
+
+      <h3>1.1 3 大メッセージと対応 <code>*Retracted</code> メッセージの XSD 対比</h3>
+      <p>
+        <code>fpml-confirmation-processes-5-12.xsd</code> では、訂正可能な各リクエストメッセージに対になる <code>*Retracted</code>
+        要素が定義されています。特に <strong><code>executionRetracted</code> は <code>executionNotification</code>
+          より収容できるイベント種別が狭い</strong>点に注意が必要です。
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>元のリクエストメッセージ（<code>CorrectableRequestMessage</code>）</th>
+              <th>対になる撤回メッセージ（<code>NonCorrectableRequestMessage</code>）</th>
+              <th>撤回メッセージ内で省略可（<code>minOccurs="0"</code>）な本体要素</th>
+              <th>XSD 上の制約・注意点</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>requestConfirmation</code><br>(<code>RequestConfirmation</code>, <span
+                  class="xsd-ref">:535</span>, <span class="xsd-ref">:826</span>)</td>
+              <td><strong><code>requestConfirmationRetracted</code></strong><br>(<code>ConfirmationRetracted</code>,
+                <span class="xsd-ref">:169</span>, <span class="xsd-ref">:831</span>)
+              </td>
+              <td><code>TradingAndPostTradeEvents.model</code> /
+                <code>optionExercise</code>、<code>PartiesAndAccounts.model</code>
+              </td>
+              <td>型名が <code>RequestConfirmationRetracted</code> ではなく <code>ConfirmationRetracted</code>
+                である点に留意。元メッセージと同じイベント範囲を省略可で再掲できる。</td>
+            </tr>
+            <tr>
+              <td><code>executionNotification</code><br>(<code>ExecutionNotification</code>, <span
+                  class="xsd-ref">:361</span>, <span class="xsd-ref">:794</span>)</td>
+              <td><strong><code>executionRetracted</code></strong><br>(<code>ExecutionRetracted</code>, <span
+                  class="xsd-ref">:385</span>, <span class="xsd-ref">:795</span>)</td>
+              <td><code>TradingEvents.model</code> / <code>optionExercise</code>、<code>PartiesAndAccounts.model</code>
+              </td>
+              <td><strong><code>amendment</code>・<code>optionExpiry</code>・<code>optionEvent</code> は
+                  <code>ExecutionRetracted</code> の XSD に定義がない</strong>。これらを撤回する際はイベント本体を省略し
+                <code>correlationId</code>＋<code>sequenceNumber</code> で特定するか、配信設計自体を <code>executionAdvice</code> に揃える。
+              </td>
+            </tr>
+            <tr>
+              <td><code>executionAdvice</code><br>(<code>ExecutionAdvice</code>, <span class="xsd-ref">:305</span>,
+                <span class="xsd-ref">:799</span>)
+              </td>
+              <td><strong><code>executionAdviceRetracted</code></strong><br>(<code>ExecutionAdviceRetracted</code>,
+                <span class="xsd-ref">:336</span>, <span class="xsd-ref">:800</span>)
+              </td>
+              <td><code>TradingEventsBase</code> / <code>PostTradeEventsBase</code> / <code>ChangeEventsBase</code> /
+                <code>OptionsEventsBase</code> /
+                <code>additionalEvent</code>、<code>collateralization</code>、<code>paymentDetails</code>、<code>PartiesAndAccounts.model</code>
+              </td>
+              <td><code>ExecutionAdvice</code> とほぼ対称だが、先頭の <code>productType</code> と
+                <code>EventValuation.model</code>（<code>quote</code>）は <code>ExecutionAdviceRetracted</code> には存在しない。
+              </td>
+            </tr>
+            <tr>
+              <td>その他（参考）<br><code>requestAllocation</code> / <code>requestConsent</code> /
+                <code>tradeChangeAdvice</code> / <code>requestTradeReferenceInformationUpdate</code> 等
+              </td>
+              <td><code>requestAllocationRetracted</code> (<span
+                  class="xsd-ref">:871</span>)<br><code>requestConsentRetracted</code> (<span
+                  class="xsd-ref">:819</span>)<br><code>tradeChangeAdviceRetracted</code> (<span
+                  class="xsd-ref">:814</span>)<br><code>requestTradeReferenceInformationUpdateRetracted</code> (<span
+                  class="xsd-ref">:809</span>)</td>
+              <td>各プロセス固有の参照識別子またはイベント本体（いずれも <code>NonCorrectableRequestMessage</code> 継承）</td>
+              <td>公式サンプル：<code>msg-ex24-cds-request-allocation-retracted.xml</code>（<code>blockTradeIdentifier</code>
+                のみ再掲）、<code>msg-ex503-trade-change-corporate-action-retracted.xml</code>（<code>change</code>
+                詳細は省略可とのコメントあり）。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>1.2 完全 XML 例 1A / 1B: FX Forward の誤記訂正とメッセージ撤回</h3>
+      <p>
+        公式サンプル <code>msg-ex63</code>（初回）と
+        <code>msg-ex64</code>（訂正：<code>isCorrection=true</code>、<code>sequenceNumber=2</code>、<code>version=2</code>）のパターンを
+        FX Forward の社内 Booking 配信（<code>executionAdvice</code>）へ適用した例が <strong>例 1A</strong>
+        です。さらに、配信直後の約定通知そのものを誤配信として撤回する例（公式サンプル <code>msg-ex54</code> / <code>msg-ex55</code> のパターン）が <strong>例
+          1B</strong> です。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 1A: FX Forward 誤記訂正（executionAdvice、isCorrection="true"、seq=2、version=2）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+        <pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdvice</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-20261224-0002<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>MID-BACK-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T09:22:10Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-comment">&lt;!-- 初回(ADV-20261224-0001, seq=1)のレート入力誤り(153.50→153.05)を訂正 --&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>true<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-FX-20261224-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>2<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;issuer</span> <span class="xml-attr">issuerIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/issuer&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/unique-transaction-identifier"</span><span class="xml-tag">&gt;</span>UTI20261224FX0088<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;accountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;versionedTradeId&gt;</span>
+          <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0088<span class="xml-tag">&lt;/tradeId&gt;</span>
+          <span class="xml-tag">&lt;version&gt;</span>2<span class="xml-tag">&lt;/version&gt;</span>
+          <span class="xml-tag">&lt;effectiveDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/effectiveDate&gt;</span>
+        <span class="xml-tag">&lt;/versionedTradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;payerAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>5000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>765250000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+      <span class="xml-tag">&lt;valueDate&gt;</span>2027-03-26<span class="xml-tag">&lt;/valueDate&gt;</span>
+      <span class="xml-tag">&lt;exchangeRate&gt;</span>
+        <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+        <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+        <span class="xml-tag">&lt;rate&gt;</span>153.05<span class="xml-tag">&lt;/rate&gt;</span>
+      <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+    <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>213800QILIUD4ROSUO03<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;account</span> <span class="xml-attr">id</span>=<span class="xml-val">"bookFxFwd"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;accountId&gt;</span>BK-FXFWD-TYO<span class="xml-tag">&lt;/accountId&gt;</span><span class="xml-tag">&lt;servicingParty</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;/account&gt;</span>
+<span class="xml-tag">&lt;/executionAdvice&gt;</span></code></pre>
+      </div>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 1B: 配信済みメッセージの撤回（executionAdviceRetracted、最小構成・イベント本体省略）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+        <pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdviceRetracted</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-20261224-0003<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>MID-BACK-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T09:30:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-comment">&lt;!-- NonCorrectableRequestMessage 継承のため isCorrection は置かない --&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-FX-20261224-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>3<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-comment">&lt;!-- XSD 上、撤回対象のイベント要素と party を含めない最小構成も有効（監査要件に応じ再掲可） --&gt;</span>
+<span class="xml-tag">&lt;/executionAdviceRetracted&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. <code>*Retracted</code>（メッセージ撤回）と <code>withdrawal</code>（取引取消イベント）の境界</h2>
+      <p>
+        実務設計で混同しやすいのが、ルートメッセージとしての <strong><code>*Retracted</code></strong>
+        と、<code>PostTradeEventsBase.model</code>（<span
+          class="xsd-ref">fpml-business-events-5-12.xsd:1491</span>）に定義されたビジネスイベント要素
+        <strong><code>withdrawal</code></strong>（型 <strong><code>Withdrawal</code></strong>、<span
+          class="xsd-ref">fpml-business-events-5-12.xsd:1298</span>）の使い分けです。
+      </p>
+      <p>
+        XSD アノテーションによれば、<code>Withdrawal</code>
+        は「サービス（報告サービスや照合・記帳基盤等）から取引を取り除く構造（<code>the removal of a trade from a service</code>）」を表します。その要素順は次の通りです。
+      </p>
+      <ol>
+        <li><strong>対象取引の特定</strong>（<code>xsd:choice</code> 必須）：<code>partyTradeIdentifier</code>（1..&infin;）＋省略可の
+          <code>partyTradeInformation</code>（<code>WithdrawalPartyTradeInformation</code>, <span
+            class="xsd-ref">:1332</span>、複数可）の組、または完全な <code>trade</code> 要素。
+        </li>
+        <li><strong><code>effectiveDate</code></strong>（<code>xsd:date</code>、必須）：取消の効力発生日。</li>
+        <li><strong><code>requestedAction</code></strong>（<code>RequestedWithdrawalAction</code>, <span
+            class="xsd-ref">:929</span>、省略可）：受信側サービスに求める処理方針（XSD
+          解説の例：<code>ExpungeRecords</code>＝レコード抹消、<code>RetainRecords</code>＝履歴保持のまま無効化）。</li>
+        <li><strong><code>reason</code></strong>（<code>WithdrawalReason</code>, <span
+            class="xsd-ref">:1359</span>、省略可・複数可）：取消理由（例：<code>BookedInError</code>、<code>DuplicateTrade</code> 等）。</li>
+      </ol>
+      <p>
+        なお <code>Withdrawal</code> 末尾の <code>reportingRegime</code>（<span class="xsd-ref">:1325</span>）は XSD 上
+        <code>deprecated="true"</code> とされており、規制管轄の指定が必要な場合は <code>partyTradeInformation/reportingRegime</code> 側に配置します。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>比較軸</th>
+              <th><code>*Retracted</code>（メッセージ撤回）</th>
+              <th><code>withdrawal</code>（取引取消イベント）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>概念レベル</strong></td>
+              <td>送信済み<strong>リクエスト／通知メッセージの撤回</strong>（送信の取り消し）</td>
+              <td>既に受付・登録された<strong>取引レコードの取り下げ・無効化</strong>（ビジネスイベント）</td>
+            </tr>
+            <tr>
+              <td><strong>XSD 上の位置づけ</strong></td>
+              <td>独立したルートメッセージ要素（<code>NonCorrectableRequestMessage</code> 継承）</td>
+              <td><code>PostTradeEventsBase.model</code>（<span
+                  class="xsd-ref">:1507</span>）のイベント要素（<code>requestConfirmation</code>・<code>executionAdvice</code>
+                内に配置）</td>
+            </tr>
+            <tr>
+              <td><strong><code>executionNotification</code> での利用</strong></td>
+              <td>対になる <code>executionRetracted</code> が存在</td>
+              <td><strong>不可</strong>（<code>ExecutionNotification</code> は <code>PostTradeEventsBase.model</code>
+                全体を持たない）</td>
+            </tr>
+            <tr>
+              <td><strong><code>correlationId</code> の扱い</strong></td>
+              <td>撤回対象メッセージと<strong>同一の <code>correlationId</code></strong> ＋増加した <code>sequenceNumber</code></td>
+              <td>取消イベント用の<strong>新規
+                  <code>correlationId</code></strong>（<code>isCorrection=false</code>、<code>sequenceNumber=1</code>）。必要なら後から訂正・撤回も可能
+              </td>
+            </tr>
+            <tr>
+              <td><strong>取消日・理由・処置指示</strong></td>
+              <td>専用要素なし（対象イベントの再掲のみ省略可）</td>
+              <td>
+                <code>effectiveDate</code>（必須）、<code>requestedAction</code>（省略可）、<code>reason</code>（省略可・複数可）を構造化して伝達可能
+              </td>
+            </tr>
+            <tr>
+              <td><strong>典型的な FX Booking 場面</strong></td>
+              <td>未照合の <code>requestConfirmation</code> や配信直後の誤送信
+                <code>executionAdvice</code>（例：誤った部分解約通知の取消、<code>msg-ex55</code>）の引き戻し
+              </td>
+              <td>既に下流・照合基盤へ計上済みの誤入力取引（Booked in Error）を、監査ログ・効力日・理由コード付きで無効化／帳簿から取り下げる処理</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>2.1 完全 XML 例 2: <code>requestConfirmation</code> による <code>withdrawal</code>（誤入力 FX 取引の取消）</h3>
+      <p>
+        既に登録済みの FX
+        Forward（<code>FX-2026-0088</code>）について、誤入力（<code>BookedInError</code>）を理由に履歴保持のまま無効化（<code>RetainRecords</code>）を指示する
+        <code>requestConfirmation</code> の完全例です。<code>withdrawal</code> は <code>CorrectableRequestMessage</code>
+        内のイベントであるため <code>isCorrection="false"</code> が必須となります。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 2: 登録済み FX 取引の取消（requestConfirmation / withdrawal）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+        <pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-20261224-WDR01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T11:05:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-WDR-20261224-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;withdrawal&gt;</span>
+    <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;issuer</span> <span class="xml-attr">issuerIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/issuer&gt;</span>
+      <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/unique-transaction-identifier"</span><span class="xml-tag">&gt;</span>UTI20261224FX0088<span class="xml-tag">&lt;/tradeId&gt;</span>
+    <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+    <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;versionedTradeId&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0088<span class="xml-tag">&lt;/tradeId&gt;</span>
+        <span class="xml-tag">&lt;version&gt;</span>2<span class="xml-tag">&lt;/version&gt;</span>
+      <span class="xml-tag">&lt;/versionedTradeId&gt;</span>
+    <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+    <span class="xml-tag">&lt;effectiveDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/effectiveDate&gt;</span>
+    <span class="xml-tag">&lt;requestedAction&gt;</span>RetainRecords<span class="xml-tag">&lt;/requestedAction&gt;</span>
+    <span class="xml-tag">&lt;reason&gt;</span>BookedInError<span class="xml-tag">&lt;/reason&gt;</span>
+  <span class="xml-tag">&lt;/withdrawal&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>213800QILIUD4ROSUO03<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. バージョン管理の 3 軸設計（<code>messageId</code>・<code>sequenceNumber</code>・<code>versionedTradeId</code>）</h2>
+      <p>
+        Booking
+        システムと下流基盤（ミドル・バック・照合基盤）の連携障害で最も多い原因のひとつが、「メッセージの連番（<code>sequenceNumber</code>）」と「取引レコードの版数（<code>versionedTradeId/version</code>）」を混同した設計です。XSD
+        上、両者は異なるスキーマ層に属し、異なるデータ型とスコープを持ちます。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>管理軸</th>
+              <th>要素・型 / XSD 定義</th>
+              <th>スコープと採番ルール</th>
+              <th>公式サンプルの挙動例（一次根拠）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. メッセージ一意識別</strong></td>
+              <td><code>header/messageId</code><br>(<code>MessageId</code>, <span class="xsd-ref">fpml-msg:174</span>)
+              </td>
+              <td>送信メッセージ 1 通ごとの一意 ID（<code>messageIdScheme</code> 属性必須）。訂正・撤回時は重複排除のため新規採番するのが実務標準。</td>
+              <td><code>msg-ex63</code> (<code>0482588</code>) &rarr; <code>msg-ex64</code>
+                (<code>0483608</code>)、<code>msg-ex54</code> (<code>IM/26</code>) &rarr; <code>msg-ex55</code>
+                (<code>IM/27</code>)。<br>（注：一部古いサンプル <code>msg-ex59</code> / <code>msg-ex60</code> では <code>IM/69</code>
+                が重複しているが、実務の冪等性制御では新規採番する）</td>
+            </tr>
+            <tr>
+              <td><strong>2. ワークフロー内順序</strong></td>
+              <td><code>correlationId</code> ＋
+                <code>sequenceNumber</code><br>(<code>CorrelationAndSequence.model</code>, <span
+                  class="xsd-ref">fpml-msg:611</span> / <code>Sequence.model</code>, <span class="xsd-ref">:733</span>)
+              </td>
+              <td>同一ビジネスイベント／ワークフロー（<code>correlationId</code>）内における送信順。型は <strong><code>xsd:positiveInteger</code>（1
+                  以上）</strong>。同一 <code>correlationId</code> 上で単調増加（欠番は許容）。</td>
+              <td><code>msg-ex52</code> (<code>IM/C002</code>, <code>seq=2</code>) &rarr; <code>msg-ex53</code>
+                (<code>IM/C002</code>, <code>seq=3</code>)。<br><code>msg-ex54</code> (<code>IM/C011</code>,
+                <code>seq=3</code>) &rarr; <code>msg-ex55</code> (<code>IM/C011</code>, <code>seq=4</code>)。
+              </td>
+            </tr>
+            <tr>
+              <td><strong>3. 取引 ID の版数</strong></td>
+              <td><code>partyTradeIdentifier/versionedTradeId</code><br>(<code>VersionedTradeId</code>, <span
+                  class="xsd-ref">fpml-doc:1822</span> ＋ <code>VersionHistory.model</code>, <span
+                  class="xsd-ref">fpml-shared:4856</span>)</td>
+              <td>特定 <code>partyReference</code> が採番した社内 <code>tradeId</code> の版数。<code>version</code> は
+                <strong><code>xsd:nonNegativeInteger</code>（0 以上）</strong>、続けて省略可の
+                <code>effectiveDate</code>（<code>IdentifiedDate</code>）。取引のライフサイクル全体を通じて増加する。
+              </td>
+              <td><code>msg-ex63</code> (<code>IRS2</code>, <code>v1</code>) &rarr; <code>msg-ex64</code>
+                (<code>IRS2</code>, <code>v2</code>)。<br><code>msg-ex67</code> では <code>version=5</code> に
+                <code>effectiveDate</code> を併記。<br><code>msg-ex54</code> &rarr; <code>msg-ex55</code>（撤回）では対象版
+                <code>v27</code> をそのまま指定。
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout-tip">
+        <div class="callout-title">設計上の重要ポイント：UTI / USI と <code>versionedTradeId</code> の棲み分け</div>
+        <p style="margin-bottom:0;">
+          <code>TradeIdentifier</code>（<span class="xsd-ref">fpml-doc-5-12.xsd:1608</span>）の <code>xsd:choice</code>
+          構造上、<code>IssuerTradeId.model</code> ブランチ（規制報告用の UTI / USI を格納する側）は <code>issuer</code>＋<code>tradeId</code>
+          のみであり、<strong><code>versionedTradeId</code> を置くことは XSD 上できません</strong>。<code>versionedTradeId</code> が置けるのは
+          <code>partyReference</code> 側のブランチのみです。さらに <code>fpml-doc-5-12.xsd:1623</code>
+          のアノテーションにも「規制報告ビューでは内部メッセージング以外で <code>versionedTradeId</code> の使用を避けるべき」と明記されています。実務では <strong>UTI
+            はライフサイクル不変の取引キーとして固定し、社内 Booking ID 側の <code>partyTradeIdentifier</code> で <code>versionedTradeId</code>
+            をインクリメント管理する</strong>二層構成が標準です。
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. フロント Booking 実務判断：Correction vs Amendment vs Cancel &amp; Rebook</h2>
+      <p>
+        フロントオフィスで既に入力・配信済みの FX 取引に修正が必要になった場合、実務では次の 3 パターンのいずれかを選びます。選定を誤ると、規制報告（TR 報告の Action Type 誤り）、PL /
+        会計の遡及仕訳不整合、および対外コンファメーションのミスマッチを引き起こします。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>業務操作パターン</th>
+              <th>発生原因・適用条件</th>
+              <th>FpML 5.12 メッセージ表現</th>
+              <th><code>correlationId</code> / <code>sequenceNumber</code> / <code>version</code> / UTI</th>
+              <th>下流（ミドル・バック）影響</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Correction<br>（誤記訂正）</strong></td>
+              <td>当初の経済合意自体は不変で、フロントの入力・配信ミス（レート桁誤り、誤った SSI、Book/Trader 記載ミス等）を直す場合。</td>
+              <td>元と同じルートメッセージ＋<strong><code>isCorrection=true</code></strong>（訂正後の全スナップショットを再送）。</td>
+              <td><code>correlationId</code>: <strong>同一維持</strong><br><code>sequenceNumber</code>: <strong>+1
+                  以上</strong><br>社内 <code>version</code>: +1（または据置規約）<br>UTI: <strong>維持</strong></td>
+              <td>元イベントを上書き訂正。既に決済指図・SWIFT MT300/MT202 が出力済みの場合は自動上書きを抑止し、オペレーション確認または Cancel &amp; Rebook へ切替える運用制御が必要。
+              </td>
+            </tr>
+            <tr>
+              <td><strong>2. Amendment<br>（経済条件変更）</strong></td>
+              <td>顧客・相手方との新たな合意に基づき、有効な既存取引の経済条件（Value Date 変更、Strike 変更、金額・レート条件改定等）を期中変更する場合（詳細は L09）。</td>
+              <td><code>requestConfirmation</code> / <code>executionAdvice</code> / <code>executionNotification</code> ＋
+                <strong><code>isCorrection=false</code></strong> ＋ <strong><code>amendment</code></strong>（変更後
+                <code>trade</code>＋<code>agreementDate</code> / <code>effectiveDate</code>＋省略可 <code>payment</code>）。
+              </td>
+              <td><code>correlationId</code>: <strong>新規採番</strong><br><code>sequenceNumber</code>: <strong>1
+                  から開始</strong><br>社内 <code>version</code>: <strong>+1</strong><br>UTI: <strong>原則維持</strong></td>
+              <td>変更合意日（<code>agreementDate</code>）・効力日（<code>effectiveDate</code>）ベースの正規ライフサイクル遷移として処理。Amendment
+                フィーがあれば新規キャッシュフローを生成。</td>
+            </tr>
+            <tr>
+              <td><strong>3. Cancel &amp; Rebook<br>（取消再約定）</strong></td>
+              <td>取引相手方（Counterparty）・通貨ペア・商品種別（Forward と Option
+                の取り違え等）など「同一取引として更新不能な根幹属性」を誤った場合、または既照合取引の訂正を社内規約で禁止している場合。</td>
+              <td><strong>Step 1（Cancel）</strong>: 旧取引を <code>*Retracted</code>（未照合・配信直後）または
+                <code>withdrawal</code>（登録済み取引の取消）で無効化。<br><strong>Step 2（Rebook）</strong>: 新 <code>tradeId</code> で新規
+                <code>trade</code> を送信し、<code>originatingEvent</code> と <code>linkedTrade</code> で旧取引 ID を紐付け。
+              </td>
+              <td>Cancel・Rebook とも<strong>別 <code>correlationId</code></strong>（<code>*Retracted</code> を使う場合のみ旧
+                <code>correlationId</code> 継続）<br>社内 <code>tradeId</code>:
+                <strong>新規採番（<code>v1</code>）</strong><br>UTI: <strong>旧取消＋新規採番</strong>
+              </td>
+              <td>旧ポジションと旧キャッシュフローをゼロ化（逆仕訳）したうえで新取引を計上。<code>linkedTrade</code>（旧 ID 参照）を保持しないと、監査・日次照合で原因追跡ができなくなる。
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4.1 完全 XML 例 3: Cancel &amp; Rebook の Rebook 側 <code>executionAdvice</code>（<code>originatingEvent</code> ＋
+        <code>linkedTrade</code>）
+      </h3>
+      <p>
+        <code>PartyTradeIdentifier</code>（<span class="xsd-ref">fpml-doc-5-12.xsd:812</span>）の
+        <code>originatingTradeId</code> の XSD アノテーションには、「取消再約定（<code>cancelled and rebooked</code>）の元取引 ID
+        を表す用途であり、<strong>新規実装では <code>linkedTrade</code>（<span class="xsd-ref">:822</span>、型 <code>LinkedTrade</code>
+          <span class="xsd-ref">:553</span>）の使用が推奨される</strong>」と明記されています。以下は、例 2 で取り消した旧取引 <code>FX-2026-0088</code>（誤った
+        Counterparty <code>cptyB</code> で入力）を正しい Counterparty <code>cptyC</code> へ再約定した Rebook 側
+        <code>executionAdvice</code> の完全例です。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 3: Cancel &amp; Rebook の再約定配信（executionAdvice / originatingEvent / linkedTrade）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+        <pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdvice</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-20261224-RBK01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>MID-BACK-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T11:06:30Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-RBK-20261224-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-comment">&lt;!-- TradingEventsBase.model: trade の直前に originatingEvent を配置可能 --&gt;</span>
+  <span class="xml-tag">&lt;originatingEvent&gt;</span>Trade<span class="xml-tag">&lt;/originatingEvent&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;issuer</span> <span class="xml-attr">issuerIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/issuer&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/unique-transaction-identifier"</span><span class="xml-tag">&gt;</span>UTI20261224FX0089<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;accountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;versionedTradeId&gt;</span>
+          <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0089<span class="xml-tag">&lt;/tradeId&gt;</span>
+          <span class="xml-tag">&lt;version&gt;</span>1<span class="xml-tag">&lt;/version&gt;</span>
+        <span class="xml-tag">&lt;/versionedTradeId&gt;</span>
+        <span class="xml-comment">&lt;!-- linkedTrade で取消済みの旧取引 FX-2026-0088 と監査紐付け --&gt;</span>
+        <span class="xml-tag">&lt;linkedTrade&gt;</span>
+          <span class="xml-tag">&lt;linkType</span> <span class="xml-attr">linkTypeScheme</span>=<span class="xml-val">"http://www.banka.example.com/coding-scheme/link-type"</span><span class="xml-tag">&gt;</span>CancelledAndRebookedFrom<span class="xml-tag">&lt;/linkType&gt;</span>
+          <span class="xml-tag">&lt;linkId</span> <span class="xml-attr">linkIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0088<span class="xml-tag">&lt;/linkId&gt;</span>
+        <span class="xml-tag">&lt;/linkedTrade&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;payerAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyC"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>5000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyC"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>765250000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+      <span class="xml-tag">&lt;valueDate&gt;</span>2027-03-26<span class="xml-tag">&lt;/valueDate&gt;</span>
+      <span class="xml-tag">&lt;exchangeRate&gt;</span>
+        <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+        <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+        <span class="xml-tag">&lt;rate&gt;</span>153.05<span class="xml-tag">&lt;/rate&gt;</span>
+      <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+    <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyC"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>529900T8BM49AURSDO55<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;account</span> <span class="xml-attr">id</span>=<span class="xml-val">"bookFxFwd"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;accountId&gt;</span>BK-FXFWD-TYO<span class="xml-tag">&lt;/accountId&gt;</span><span class="xml-tag">&lt;servicingParty</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;/account&gt;</span>
+<span class="xml-tag">&lt;/executionAdvice&gt;</span></code></pre>
+      </div>
+
+      <h3>4.2 下流システムとの状態整合における XSD 検証と業務ルールの境界</h3>
+      <p>
+        訂正・取消・バージョン管理では、単一メッセージの XML 構造だけでは保証できない「状態遷移の整合性」が重要になります。XSD 検証で検出できる領域と、アプリ層・状態管理層で設計すべき領域を以下に切り分けます。
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>検証・制御項目</th>
+              <th>具体内容</th>
+              <th>XSD 単体</th>
+              <th>必要な検証・実装層</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong><code>*Retracted</code> への <code>isCorrection</code> 混入</strong></td>
+              <td><code>executionAdviceRetracted</code> 等に <code>&lt;isCorrection&gt;</code> を記載</td>
+              <td><span class="tag-no">XSD エラー</span></td>
+              <td>XSD（<code>NonCorrectableRequestMessage</code> 定義で即検出）</td>
+            </tr>
+            <tr>
+              <td><strong><code>sequenceNumber</code> / <code>version</code> の値域</strong></td>
+              <td><code>sequenceNumber=0</code>（<code>positiveInteger</code> 違反）や
+                <code>version=-1</code>（<code>nonNegativeInteger</code> 違反）
+              </td>
+              <td><span class="tag-no">XSD エラー</span></td>
+              <td>XSD（組み込み単純型で即検出）</td>
+            </tr>
+            <tr>
+              <td><strong><code>correlationId</code> のみで <code>sequenceNumber</code> 欠落</strong></td>
+              <td><code>CorrectableRequestMessage</code> / <code>NonCorrectableRequestMessage</code> で
+                <code>correlationId</code> を書き <code>sequenceNumber</code> を省略
+              </td>
+              <td><span class="tag-no">XSD エラー</span></td>
+              <td>XSD（<code>CorrelationAndSequence.model</code> で両方必須）</td>
+            </tr>
+            <tr>
+              <td><strong><code>sequenceNumber</code> の単調増加・順序逆転</strong></td>
+              <td>同一 <code>correlationId</code> 上で <code>seq=2</code> 受信後に <code>seq=1</code> が遅延到着、または同一
+                <code>seq</code> の重複受信
+              </td>
+              <td><span class="tag-yes">通過</span></td>
+              <td>受信メッセージング層（<code>correlationId</code> 別最新 <code>seq</code> 保持・Out-of-order 破棄／保留）</td>
+            </tr>
+            <tr>
+              <td><strong><code>isCorrection=true</code> の対象存在確認</strong></td>
+              <td>未受信の <code>correlationId</code> に対して <code>isCorrection=true</code> または <code>*Retracted</code> が到着
+              </td>
+              <td><span class="tag-yes">通過</span></td>
+              <td>アプリ層（未存在なら <code>*Exception</code> / <code>messageRejected</code> 返却または保留キュー）</td>
+            </tr>
+            <tr>
+              <td><strong>確定済み取引に対する訂正・撤回制限</strong></td>
+              <td>対外照合完了（Confirmed）や決済指図出力済みの取引に <code>isCorrection=true</code> や <code>*Retracted</code> を送信</td>
+              <td><span class="tag-yes">通過</span></td>
+              <td>Booking 状態機械（ステートマシン上で拒否し、<code>amendment</code> / <code>withdrawal</code> / Cancel &amp; Rebook へ誘導）
+              </td>
+            </tr>
+            <tr>
+              <td><strong>Cancel &amp; Rebook の原子性</strong></td>
+              <td>旧取引の <code>withdrawal</code> と新取引の <code>trade</code> が別メッセージで届く間の瞬間的な二重ポジション／ノーポジション</td>
+              <td><span class="tag-yes">通過</span></td>
+              <td>下流 Booking 層（<code>parentCorrelationId</code> またはバッチ制御による対処理・日次リコンサイル）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-label="インタラクティブ演習">
+      <h2>5. インタラクティブ演習（全 5 問：うち Q1 は L07 復習）</h2>
+      <div class="quiz-toolbar">
+        <span id="quiz-score-text" class="quiz-score">進捗: 0 / 5 問回答済み（正解: 0 / 5）</span>
+        <button type="button" id="quiz-reset-all" class="btn btn-secondary">全問リセット</button>
+      </div>
+
+      <!-- Q1: Spaced Retrieval from L07 (Correct: C) -->
+      <article class="quiz-card" data-quiz-id="l08-q1" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q1</span>
+          <span class="quiz-type-tag">復習問題（L07: Barrier Option と Digital Option の構造）</span>
+        </div>
+        <p class="quiz-prompt">
+          FpML 5.12 における <code>fxOption</code>（Barrier 付き）と <code>fxDigitalOption</code>（Touch / Trigger）の XSD
+          定義に関する記述として、正しいものはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>FxOption</code> の <code>cashSettlement</code> は NDO 等の差額決済用であり、<code>FxBarrierFeature</code> 自体にリベート金額要素はありません。リベート付きバリアは <code>strategy</code> 等で <code>fxOption</code> と <code>fxDigitalOption</code> を組み合わせて表現します。">
+            <span class="quiz-option-label">A</span>
+            <span><code>fxOption/features/barrier</code> の配下には、ノックアウト時のリベート金額を直接格納する <code>payout</code>
+              要素が定義されている。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>FxDigitalOption</code>（<code>fpml-fx-5-12.xsd:361</code>）では <code>americanExercise</code> と <code>touch</code>、<code>europeanExercise</code> と <code>trigger</code> が <code>xsd:choice</code> で固定ペアリングされており、<code>americanExercise</code> と <code>trigger</code> の組み合わせは XSD エラーになります。">
+            <span class="quiz-option-label">B</span>
+            <span><code>fxDigitalOption</code> では <code>americanExercise</code> の直後に <code>trigger</code>
+              を配置して、期中連続観測のワンタッチ条件を表現できる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true"
+            data-explanation="<code>FxOption</code>（<code>fpml-fx-5-12.xsd:841</code>）では現金決済（NDO）用の要素名が <code>cashSettlement</code> であり、NDF（<code>FxSingleLeg</code>）の <code>nonDeliverableSettlement</code> と名前が異なる一方、中身の型は共通の <code>FxCashSettlement</code>（<code>fpml-shared-5-12.xsd:1763</code>）を使用します。">
+            <span class="quiz-option-label">C</span>
+            <span>NDO（Non-Deliverable Option）は <code>fxOption</code> 末尾の <code>cashSettlement</code> 要素で表現し、型は NDF と同じ
+              <code>FxCashSettlement</code> を使う。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>FxOption</code>（<code>fpml-fx-5-12.xsd:805</code>, <code>:810</code>）では、<code>putCurrencyAmount</code>・<code>callCurrencyAmount</code> はいずれも Buyer（権利保有者）が売る／買う権利を持つ通貨と金額を表します。">
+            <span class="quiz-option-label">D</span>
+            <span><code>fxOption</code> の <code>putCurrencyAmount</code> と <code>callCurrencyAmount</code> は、常に
+              Seller（オプション売手）が受け取る通貨を基準に記載する。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q2: Business Scenario -> Message Mapping (Correct: A) -->
+      <article class="quiz-card" data-quiz-id="l08-q2" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q2</span>
+          <span class="quiz-type-tag">マッピング判断（Correction vs Amendment vs Cancel &amp; Rebook）</span>
+        </div>
+        <p class="quiz-prompt">
+          当行のトレーダーが 3M USD/JPY Forward を約定し下流へ
+          <code>executionAdvice</code>（<code>correlationId="CORR-01"</code>、<code>sequenceNumber=1</code>）を配信した 5
+          分後、顧客との当初合意レート 153.05 を誤って 153.50 と入力していたことに気づいた（対外確認・決済指図はいずれも未出力）。最も適切な FpML 5.12 対応はどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="true"
+            data-explanation="当初合意条件自体は不変であり、未確認段階の入力ミス修正に該当するため、同一の <code>correlationId</code>（<code>CORR-01</code>）を維持し、<code>isCorrection="
+            true"</code>・<code>sequenceNumber=2</code> で訂正後スナップショットを再送する Correction が最も適切です。">
+            <span class="quiz-option-label">A</span>
+            <span>同一の <code>correlationId="CORR-01"</code>
+              を維持し、<code>isCorrection="true"</code>・<code>sequenceNumber=2</code> の <code>executionAdvice</code>
+              で訂正後スナップショットを再送する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>amendment</code> は双方の新たな合意による期中の経済条件変更を表すイベントであり、約定直後の入力誤記訂正に使うと監査・規制報告上のイベント分類が不正確になります。">
+            <span class="quiz-option-label">B</span>
+            <span>新規の <code>correlationId</code> を採番し、<code>isCorrection="false"</code> の <code>executionAdvice</code>
+              内に <code>amendment</code> イベントを載せて変更合意として配信する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>executionAdviceRetracted</code> は <code>NonCorrectableRequestMessage</code> 継承であり、<code>isCorrection</code> 要素を持たず、かつ訂正後の新レートを反映させる目的のメッセージではありません。">
+            <span class="quiz-option-label">C</span>
+            <span>同一の <code>correlationId="CORR-01"</code> を指定した <code>executionAdviceRetracted</code> に
+              <code>isCorrection="true"</code> と訂正後レートを載せて再送する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>withdrawal</code> は取引をサービスから取り下げるイベントであり、単なるレート入力ミス（取引主体・通貨ペアは正常）に対して新規 <code>tradeId</code> と新 UTI を採番する必要はありません。">
+            <span class="quiz-option-label">D</span>
+            <span><code>executionNotification</code> の中に <code>withdrawal</code> イベントを入れて旧取引を消去し、新しい UTI
+              を発行した別取引として再配信する。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q3: XML Review - XSD Violation in Retracted Message (Correct: D) -->
+      <article class="quiz-card" data-quiz-id="l08-q3" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q3</span>
+          <span class="quiz-type-tag">XML レビュー（XSD 構造違反の検出）</span>
+        </div>
+        <p class="quiz-prompt">
+          次の <code>executionAdviceRetracted</code> メッセージを <code>fpml-main-5-12.xsd</code> で検証すると XSD
+          エラーが発生する。最も直接的な原因はどれか。
+        </p>
+        <div class="code-block">
+          <div class="code-header">
+            <span>レビュー対象スニペット（executionAdviceRetracted）</span>
+            <span class="code-status-err">XSD Invalid</span>
+          </div>
+          <pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdviceRetracted</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-20261224-0003<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>MID-BACK-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T09:30:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-FX-20261224-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>3<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+<span class="xml-tag">&lt;/executionAdviceRetracted&gt;</span></code></pre>
+        </div>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>ExecutionAdviceRetracted</code>（<code>fpml-confirmation-processes-5-12.xsd:336</code>）では、撤回対象のイベント要素（<code>xsd:choice minOccurs=&quot;0&quot;</code>）は省略可能であり、省略しても XSD エラーになりません。">
+            <span class="quiz-option-label">A</span>
+            <span><code>executionAdviceRetracted</code> 内では撤回対象となる <code>trade</code> 等のイベント要素が必須であり、省略すると XSD
+              エラーになる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>ExecutionAdviceRetracted</code> では <code>PartiesAndAccounts.model</code> も <code>minOccurs=&quot;0&quot;</code> の省略可能要素群であり、<code>party</code> 省略は XSD 違反ではありません。">
+            <span class="quiz-option-label">B</span>
+            <span>末尾に <code>PartiesAndAccounts.model</code>（<code>party</code> 要素）が 1 件も記載されていないため、必須要素不足で XSD
+              エラーになる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>RequestMessageHeader</code>（<code>fpml-msg-5-12.xsd:336</code>）は <code>inReplyTo</code> 要素を持ちません（<code>inReplyTo</code> は <code>ResponseMessageHeader</code> 等に属します）。">
+            <span class="quiz-option-label">C</span>
+            <span><code>header</code> 内に撤回対象メッセージを指す <code>inReplyTo</code> 要素が欠落しているため、ヘッダ構造違反で XSD エラーになる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true"
+            data-explanation="<code>ExecutionAdviceRetracted</code> は <code>NonCorrectableRequestMessage</code>（<code>fpml-msg-5-12.xsd:186</code>）を継承しているため、<code>isCorrection</code> 要素はスキーマ定義に存在せず、記載すると XSD エラーになります。">
+            <span class="quiz-option-label">D</span>
+            <span><code>ExecutionAdviceRetracted</code> は <code>NonCorrectableRequestMessage</code>
+              を継承しており、<code>isCorrection</code> 要素を含めることは XSD 上できない。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q4: Versioning & Withdrawal Design Judgment (Correct: B) -->
+      <article class="quiz-card" data-quiz-id="l08-q4" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q4</span>
+          <span class="quiz-type-tag">設計判断（バージョン管理と withdrawal の制約）</span>
+        </div>
+        <p class="quiz-prompt">
+          FX Booking システムの識別子・バージョン管理および <code>withdrawal</code> 設計に関する記述のうち、FpML 5.12 の XSD
+          定義に照らして<strong>正しいもの</strong>はどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>TradeIdentifier</code>（<code>fpml-doc-5-12.xsd:1608</code>）では、<code>IssuerTradeId.model</code> ブランチ（<code>issuer</code>＋<code>tradeId</code>）には <code>versionedTradeId</code> が存在しません。版数は <code>partyReference</code> 側で管理します。">
+            <span class="quiz-option-label">A</span>
+            <span>規制報告用 UTI を表す <code>issuer</code> ブランチ内にも <code>versionedTradeId</code> を配置し、訂正のたびに UTI の
+              <code>version</code> を更新するのが標準である。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true"
+            data-explanation="<code>ExecutionNotification</code>（<code>fpml-confirmation-processes-5-12.xsd:361</code>）は <code>PostTradeEventsBase.model</code> 全体を持たないため <code>withdrawal</code> を収容できず、<code>withdrawal</code> 送信には <code>requestConfirmation</code> または <code>executionAdvice</code> を使用します。">
+            <span class="quiz-option-label">B</span>
+            <span><code>withdrawal</code> イベントは <code>requestConfirmation</code> や <code>executionAdvice</code>
+              に収容できるが、<code>executionNotification</code> には XSD 上収容できない。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>Sequence.model</code>（<code>fpml-msg-5-12.xsd:733</code>）の <code>sequenceNumber</code> は <code>xsd:positiveInteger</code>（1 以上）であり、0 を指定すると XSD エラーになります（0 以上を許容するのは <code>VersionHistory.model</code> の <code>version</code> です）。">
+            <span class="quiz-option-label">C</span>
+            <span><code>sequenceNumber</code> の型は <code>xsd:nonNegativeInteger</code> なので初回送信を 0
+              から採番でき、<code>versionedTradeId/version</code> は 1 以上が必須である。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>CorrelationAndSequence.model</code>（<code>fpml-msg-5-12.xsd:611</code>）では <code>correlationId</code> と <code>sequenceNumber</code> の両方が必須のため、<code>correlationId</code> のみを出力して <code>sequenceNumber</code> を省略すると XSD エラーになります。">
+            <span class="quiz-option-label">D</span>
+            <span><code>requestConfirmation</code> で <code>correlationId</code>
+              を出力する場合でも、初回送信（<code>isCorrection="false"</code>）であれば <code>sequenceNumber</code> は省略できる。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q5: XML Builder Exercise -->
+      <article class="quiz-card" data-quiz-id="l08-q5" data-quiz-type="builder"
+        data-explanation-correct="5 つのスロットすべてが <code>Withdrawal</code>（<code>fpml-business-events-5-12.xsd:1298</code>）・<code>VersionedTradeId</code>（<code>fpml-doc-5-12.xsd:1822</code>）・<code>PartyTradeIdentifier</code>（<code>fpml-doc-5-12.xsd:783</code>）の定義に適合しています。<code>withdrawal</code> の必須要素（<code>effectiveDate</code>）、<code>RetainRecords</code> の指定、および Cancel &amp; Rebook 時の <code>linkedTrade</code> 紐付けを正確に組み立てられました。"
+        data-explanation-incorrect="<code>Withdrawal</code>（<code>fpml-business-events-5-12.xsd:1298</code>）の要素名（<code>effectiveDate</code>・<code>requestedAction</code>・<code>reason</code>）と、<code>PartyTradeIdentifier</code>（<code>fpml-doc-5-12.xsd:783</code>）における新規実装推奨の関連取引リンク要素（<code>linkedTrade</code> / <code>linkType</code> / <code>linkId</code>）を第 2〜4 節と照合して確認してください。">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q5</span>
+          <span class="quiz-type-tag">XML 組み立て演習</span>
+        </div>
+        <p class="quiz-prompt">
+          Cancel &amp; Rebook の 2 段階について、Part A（旧取引を取り下げる <code>requestConfirmation/withdrawal</code>：空欄 1〜3）と、Part
+          B（新取引側から旧取引 ID を参照する <code>partyTradeIdentifier</code>：空欄 4〜5）を完成させてください。
+        </p>
+
+        <div class="builder-xml">
+          &lt;!-- Part A: 登録済み旧取引 FX-2026-0088 を履歴保持のまま誤入力取消 --&gt;<br>
+          &lt;requestConfirmation xmlns="http://www.fpml.org/FpML-5/confirmation" fpmlVersion="5-12"&gt;<br>
+          &nbsp;&nbsp;&lt;header&gt;&lt;!-- messageId, sentBy, sendTo, creationTimestamp --&gt;&lt;/header&gt;<br>
+          &nbsp;&nbsp;&lt;isCorrection&gt;<select class="builder-select" data-answer="false"
+            data-slot-label="空欄1 (withdrawal 初回送信の isCorrection)" aria-label="空欄1 isCorrection">
+            <option value="">-- 選択 --</option>
+            <option value="true">true</option>
+            <option value="false">false</option>
+          </select>&lt;/isCorrection&gt;<br>
+          &nbsp;&nbsp;&lt;correlationId
+          correlationIdScheme="http://www.banka.example.com/corr-id"&gt;CORR-WDR-01&lt;/correlationId&gt;<br>
+          &nbsp;&nbsp;&lt;sequenceNumber&gt;1&lt;/sequenceNumber&gt;<br>
+          &nbsp;&nbsp;&lt;withdrawal&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;partyTradeIdentifier&gt;&lt;!-- bankA / FX-2026-0088 v2
+          --&gt;&lt;/partyTradeIdentifier&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="effectiveDate"
+            data-slot-label="空欄2 (Withdrawal 必須日付要素)" aria-label="空欄2 必須日付要素">
+            <option value="">-- 選択 --</option>
+            <option value="agreementDate">agreementDate</option>
+            <option value="effectiveDate">effectiveDate</option>
+            <option value="withdrawalDate">withdrawalDate</option>
+          </select>&gt;2026-12-24&lt;/...&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="requestedAction"
+            data-slot-label="空欄3 (取消処理方針要素)" aria-label="空欄3 取消処理方針要素">
+            <option value="">-- 選択 --</option>
+            <option value="requestedAction">requestedAction</option>
+            <option value="withdrawalAction">withdrawalAction</option>
+            <option value="actionType">actionType</option>
+          </select>&gt;RetainRecords&lt;/...&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;reason&gt;BookedInError&lt;/reason&gt;<br>
+          &nbsp;&nbsp;&lt;/withdrawal&gt;<br>
+          &lt;/requestConfirmation&gt;<br>
+          <br>
+          &lt;!-- Part B: 新取引 FX-2026-0089（v1）から旧取引 FX-2026-0088 を新規実装推奨要素で参照 --&gt;<br>
+          &lt;partyTradeIdentifier&gt;<br>
+          &nbsp;&nbsp;&lt;partyReference href="bankA" /&gt;<br>
+          &nbsp;&nbsp;&lt;<select class="builder-select" data-answer="versionedTradeId"
+            data-slot-label="空欄4 (版数付き ID 要素)" aria-label="空欄4 版数付き ID 要素">
+            <option value="">-- 選択 --</option>
+            <option value="tradeId">tradeId</option>
+            <option value="versionedTradeId">versionedTradeId</option>
+            <option value="versionedContractId">versionedContractId</option>
+          </select>&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;tradeId
+          tradeIdScheme="http://www.banka.example.com/fo/trade-id"&gt;FX-2026-0089&lt;/tradeId&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;version&gt;1&lt;/version&gt;<br>
+          &nbsp;&nbsp;&lt;/...&gt;<br>
+          &nbsp;&nbsp;&lt;<select class="builder-select" data-answer="linkedTrade"
+            data-slot-label="空欄5 (新規実装推奨の関連取引リンク要素)" aria-label="空欄5 関連取引リンク要素">
+            <option value="">-- 選択 --</option>
+            <option value="relatedTrade">relatedTrade</option>
+            <option value="linkedTrade">linkedTrade</option>
+            <option value="previousTradeId">previousTradeId</option>
+          </select>&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;linkType
+          linkTypeScheme="http://www.banka.example.com/coding-scheme/link-type"&gt;CancelledAndRebookedFrom&lt;/linkType&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;linkId
+          linkIdScheme="http://www.banka.example.com/fo/trade-id"&gt;FX-2026-0088&lt;/linkId&gt;<br>
+          &nbsp;&nbsp;&lt;/...&gt;<br>
+          &lt;/partyTradeIdentifier&gt;
+        </div>
+
+        <div class="builder-actions">
+          <button type="button" class="btn btn-primary builder-check">解答を判定する</button>
+          <button type="button" class="btn btn-secondary builder-reset">やり直す</button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+    </section>
+
+    <section class="source-box" aria-label="推奨一次ソース">
+      <h2>推奨一次ソース（確認先）</h2>
+      <ul>
+        <li><strong>ワークスペース XSD（一次根拠）</strong>:
+          <code>confirmation-5-12_xml/confirmation/fpml-msg-5-12.xsd</code>（<code>CorrectableRequestMessage</code>
+          :30、<code>NonCorrectableRequestMessage</code> :186、<code>RequestMessage</code>
+          :323、<code>RequestMessageHeader</code> :336、<code>ResponseMessage</code> :388、<code>Correlation.model</code>
+          :591、<code>CorrelationAndOptionalSequence.model</code> :602、<code>CorrelationAndSequence.model</code>
+          :611、<code>Sequence.model</code> :733）、
+          <code>fpml-confirmation-processes-5-12.xsd</code>（<code>ConfirmationRetracted</code>
+          :169、<code>ExecutionAdvice</code> :305、<code>ExecutionAdviceRetracted</code>
+          :336、<code>ExecutionNotification</code> :361、<code>ExecutionRetracted</code>
+          :385、<code>RequestConfirmation</code> :535、<code>executionRetracted</code>
+          :795、<code>executionAdviceRetracted</code> :800、<code>requestConfirmationRetracted</code> :831）、
+          <code>fpml-business-events-5-12.xsd</code>（<code>RequestedWithdrawalAction</code>
+          :929、<code>TradeAmendmentContent</code> :982、<code>Withdrawal</code>
+          :1298、<code>WithdrawalPartyTradeInformation</code> :1332、<code>WithdrawalReason</code>
+          :1359、<code>PostTradeEventsBase.model</code> :1491、<code>TradingEventsBase.model</code> :1536）、
+          <code>fpml-doc-5-12.xsd</code>（<code>LinkedTrade</code> :553、<code>LinkId</code>
+          :569、<code>PartyTradeIdentifier</code> :783、<code>TradeIdentifier</code> :1608、<code>VersionedTradeId</code>
+          :1822）、
+          <code>fpml-shared-5-12.xsd</code>（<code>OriginatingEvent</code> :2714、<code>VersionHistory.model</code>
+          :4856）。
+        </li>
+        <li><strong>ワークスペース公式サンプル XML（IRS / CDS / Equity の一次事例）</strong>:
+          <code>business-processes/execution-advice/msg-ex63-execution-advice-trade-initiation.xml</code> ＆
+          <code>msg-ex64-execution-advice-trade-initiation-correction.xml</code>（新規約定の訂正：<code>isCorrection=true</code>、<code>seq=2</code>、<code>version=2</code>）、
+          <code>msg-ex52-execution-advice-trade-partial-novation-C02-00.xml</code> ＆
+          <code>msg-ex53-execution-advice-trade-partial-novation-correction-C02-10.xml</code>（ポストトレードイベントの訂正）、
+          <code>msg-ex54-execution-advice-trade-partial-termination-C11-00.xml</code> ＆
+          <code>msg-ex55-execution-advice-trade-partial-termination-cancellation-C11-10.xml</code>（<code>executionAdviceRetracted</code>
+          による撤回）、
+          <code>msg-ex67-execution-advice-trade-full-termination-correction.xml</code>（<code>versionedTradeId/effectiveDate</code>
+          併記例）、
+          <code>business-processes/allocation/msg-ex24-cds-request-allocation-retracted.xml</code>、
+          <code>business-processes/trade-change-advice/msg-ex503-trade-change-corporate-action-retracted.xml</code>。
+        </li>
+        <li><strong>関連リファレンス</strong>:
+          <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス（L08 訂正・取消パターン反映済み）</a> /
+          <a href="../reference/fx-xml-patterns.html">FX 最小有効 XML テンプレート集（P16 訂正・撤回・Withdrawal・Cancel &amp; Rebook
+            追記済み）</a> /
+          <a href="../reference/glossary.html">用語・XSD グロッサリ（L08 更新済み）</a>
+        </li>
+      </ul>
+    </section>
+
+    <section class="followup-box" aria-label="質問の案内">
+      <h2>疑問点があればエージェントに質問してください</h2>
+      <p>
+        「<code>parentCorrelationId</code> を使った Cancel &amp; Rebook の 2 メッセージ関連付け」「既に決済指図が出た FX Forward に対して Correction
+        を許可すべきか Cancel &amp; Rebook にすべきかの社内ステートマシン設計」「<code>requestConfirmationRetracted</code> に元の <code>trade</code>
+        を再掲するケースと省略するケースの実装差」など、気になる点があればそのままチャットで質問してください。準備ができたら L09（条件変更 Amendment と増額・部分／全額解約）へ進みます。
+      </p>
+    </section>
+
+    <footer class="lesson-footer">
+      <div class="lesson-pager">
+        <a href="0007-fx-option-and-strategy-package.html">&larr; 前へ: L07 FX Option・Strategy・Package</a>
+        <span>次へ: L09 条件変更（Amendment）と増額・部分／全額解約（準備予定）</span>
+      </div>
+      <div class="site-disclaimer">
+        <p><strong>免責事項 (Disclaimer)</strong>: 本ドキュメントは個人の学習・研究目的でAIエージェント（Google Gemini）を用いて生成された私的な資料であり、「現状有姿（AS
+          IS）」で提供されます。作成者は記載内容の正確性・完全性・最新性を保証せず、金融取引・法務・投資等の専門的助言を提供するものではありません。本情報の利用により生じたいかなる損害についても、作成者は一切の責任を負いません。
+        </p>
+      </div>
+    </footer>
+  </main>
+
+  <script src="../assets/quiz.js"></script>
+</body>
+
+</html>

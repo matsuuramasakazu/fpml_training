@@ -12,7 +12,7 @@
       <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
       <div class="site-nav-links">
         <a href="../lessons/index.html">レッスン一覧</a>
-        <a href="../lessons/0007-fx-option-and-strategy-package.html">最新: L07</a>
+        <a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">最新: L08</a>
         <a href="glossary.html" class="active">用語・XSD グロッサリ</a>
         <a href="lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
         <a href="fx-xml-patterns.html">FX XML テンプレート集</a>
@@ -24,7 +24,7 @@
     <header class="lesson-header">
       <div class="lesson-meta">
         <span class="badge badge-ref">Reference 01</span>
-        <span class="badge badge-time">最終更新: L07 時点</span>
+        <span class="badge badge-time">最終更新: L08 時点</span>
       </div>
       <h1>FX / ISDA 業務語 &harr; FpML 5.12 要素・型グロッサリ</h1>
       <p class="lesson-subtitle">レッスンの進行に合わせて追記される、業務概念と FpML 5.12 Confirmation View XSD 定義の対照クイックリファレンス</p>
@@ -182,9 +182,9 @@
           <tr>
             <td>識別子</td>
             <td><code>versionedTradeId</code> (<code>VersionedTradeId</code>)</td>
-            <td><code>fpml-doc-5-12.xsd:1822</code><br><code>fpml-shared-5-12.xsd:4857</code></td>
-            <td>バージョン番号付き取引 ID（<code>tradeId</code>＋必須の <code>version</code>＋任意の <code>effectiveDate</code>）。社内フロント／バック間の版数管理に有用だが、規制報告ビューでは社内連携以外では避ける旨の注釈あり。</td>
-            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
+            <td><code>fpml-doc-5-12.xsd:1822</code><br><code>fpml-shared-5-12.xsd:4856</code></td>
+            <td>バージョン番号付き取引 ID（<code>tradeId</code>＋必須の <code>version</code>（<code>xsd:nonNegativeInteger</code>）＋省略可の <code>effectiveDate</code>）。<code>IssuerTradeId.model</code>（UTI/USI 側）には配置できず、社内 Booking ID の版数管理と不変 UTI を二層分離して運用する。規制報告ビューでは社内連携以外では避ける旨の注釈あり。</td>
+            <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a>・<a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">L08</a></td>
           </tr>
           <tr>
             <td>識別子</td>
@@ -452,13 +452,41 @@
             <td>XSD 検証単体は通過する FX オプションのクロス要素ルール。Buyer/Seller と Premium Payer/Receiver の一致（<code>fx-22</code> / <code>fx-45</code>）、Put/Call 同一通貨禁止（<code>fx-23</code>）、<code>expiryDate &gt; tradeDate</code>（<code>fx-36</code> / <code>fx-38</code> / <code>fx-52</code> / <code>fx-53</code>）、観測開始日 &lt; 終了日（<code>fx-14</code> / <code>fx-8</code>）。</td>
             <td><a href="../lessons/0007-fx-option-and-strategy-package.html">L07</a></td>
           </tr>
+          <tr>
+            <td>訂正・撤回メッセージ</td>
+            <td><code>requestConfirmationRetracted</code> / <code>executionRetracted</code> / <code>executionAdviceRetracted</code><br>(<code>ConfirmationRetracted</code> / <code>ExecutionRetracted</code> / <code>ExecutionAdviceRetracted</code>)</td>
+            <td><code>fpml-confirmation-processes-5-12.xsd:831, :795, :800</code><br><code>:169, :385, :336</code></td>
+            <td>送信済みリクエスト・通知を撤回するルートメッセージ群。いずれも <code>NonCorrectableRequestMessage</code> 継承のため <code>isCorrection</code> を持たず、元メッセージと同一の <code>correlationId</code> と増加した <code>sequenceNumber</code> で対象を特定する。イベント本体と <code>PartiesAndAccounts.model</code> は省略可。</td>
+            <td><a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">L08</a></td>
+          </tr>
+          <tr>
+            <td>ポストトレードイベント</td>
+            <td><code>withdrawal</code><br>(<code>Withdrawal</code> / <code>RequestedWithdrawalAction</code> / <code>WithdrawalReason</code>)</td>
+            <td><code>fpml-business-events-5-12.xsd:1507</code><br><code>:1298, :929, :1359</code></td>
+            <td><code>PostTradeEventsBase.model</code> に属する取引取消イベント（<code>requestConfirmation</code>・<code>executionAdvice</code> で送信可、<code>executionNotification</code> は不可）。対象取引識別子（または <code>trade</code>）、必須の <code>effectiveDate</code>、省略可の <code>requestedAction</code>（<code>ExpungeRecords</code> / <code>RetainRecords</code>）・<code>reason</code> を保持する。</td>
+            <td><a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">L08</a></td>
+          </tr>
+          <tr>
+            <td>取引生成理由</td>
+            <td><code>originatingEvent</code><br>(<code>OriginatingEvent</code>)</td>
+            <td><code>fpml-shared-5-12.xsd:2714</code><br><code>fpml-business-events-5-12.xsd:1543</code></td>
+            <td><code>TradingEventsBase.model</code> 内で <code>trade</code> の直前に省略可で配置し、取引の生成経緯（<code>Trade</code>・<code>Allocation</code> 等）を表す要素。Cancel &amp; Rebook 時の再約定側では <code>linkedTrade</code>（旧取引 ID 参照）と併用して監査証跡を残す。</td>
+            <td><a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">L08</a></td>
+          </tr>
+          <tr>
+            <td>Booking 実務論点</td>
+            <td><strong>Correction vs Amendment vs Cancel &amp; Rebook</strong><br>(<code>isCorrection</code> / <code>amendment</code> / <code>withdrawal</code> / <code>linkedTrade</code>)</td>
+            <td><code>fpml-msg-5-12.xsd:37</code><br><code>fpml-doc-5-12.xsd:822, :553</code></td>
+            <td>未照合の誤記訂正は同一 <code>correlationId</code>＋<code>isCorrection=true</code>、双方合意の期中条件変更は新規 <code>correlationId</code>＋<code>amendment</code>、相手方・通貨ペア等の根幹誤りは旧取引取消（<code>*Retracted</code> / <code>withdrawal</code>）＋新取引（<code>linkedTrade</code> で旧 ID 参照）で使い分ける。</td>
+            <td><a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">L08</a></td>
+          </tr>
         </tbody>
       </table>
     </div>
 
     <footer class="lesson-footer">
       <div class="lesson-pager">
-        <a href="../lessons/0007-fx-option-and-strategy-package.html">&larr; L07 FX Option・Strategy・Package へ戻る</a>
+        <a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">&larr; L08 訂正・取消・バージョン管理 へ戻る</a>
         <a href="fx-xml-patterns.html">FX XML テンプレート集を見る &rarr;</a>
       </div>
       <div class="site-disclaimer">

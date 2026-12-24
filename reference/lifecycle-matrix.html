@@ -12,7 +12,7 @@
       <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
       <div class="site-nav-links">
         <a href="../lessons/index.html">レッスン一覧</a>
-        <a href="../lessons/0007-fx-option-and-strategy-package.html">最新: L07</a>
+        <a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">最新: L08</a>
         <a href="glossary.html">用語・XSD グロッサリ</a>
         <a href="lifecycle-matrix.html" class="active">ライフサイクル対応マトリクス</a>
         <a href="fx-xml-patterns.html">FX XML テンプレート集</a>
@@ -24,7 +24,7 @@
     <header class="lesson-header">
       <div class="lesson-meta">
         <span class="badge badge-ref">Reference 02</span>
-        <span class="badge badge-time">最終更新: L07 時点（Module 2 完了：新規約定プロダクト・Strategy / TradePackage 反映）</span>
+        <span class="badge badge-time">最終更新: L08 時点（訂正・撤回・Withdrawal・Cancel &amp; Rebook 設計反映）</span>
       </div>
       <h1>FX デリバティブ ライフサイクル &times; FpML 5.12 メッセージ対応マトリクス</h1>
       <p class="lesson-subtitle">フロント Booking で発生する各イベントに対し、どのルートメッセージ・イベント要素・取消メッセージを使うかを一覧する対応表</p>
@@ -124,11 +124,11 @@
             </tr>
             <tr>
               <td>訂正・取消</td>
-              <td>誤記訂正（Correction） / メッセージ撤回（Retract） / 取消（Withdrawal）</td>
-              <td>元メッセージ（<code>isCorrection=true</code>） / <code>*Retracted</code> / <code>requestConfirmation</code></td>
-              <td><code>isCorrection</code> / <code>withdrawal</code></td>
-              <td><span class="tag-planned">L08 で詳述</span></td>
-              <td>L08</td>
+              <td>誤記訂正（Correction） / メッセージ撤回（Retract） / 取引取消（Withdrawal） / Cancel &amp; Rebook</td>
+              <td>元メッセージ（<code>isCorrection=true</code>） / <code>requestConfirmationRetracted</code>・<code>executionRetracted</code>・<code>executionAdviceRetracted</code> / <code>requestConfirmation</code>・<code>executionAdvice</code>（<code>withdrawal</code>）</td>
+              <td><code>isCorrection</code> / <code>*Retracted</code>（<code>NonCorrectableRequestMessage</code>） / <code>withdrawal</code>（<code>Withdrawal</code>） / <code>versionedTradeId</code> / <code>linkedTrade</code></td>
+              <td><code>*Retracted</code> 自体は再訂正・再撤回不可（<code>isCorrection</code> なし）。<code>withdrawal</code> は通常イベントとして <code>isCorrection=false</code> で送信（必要に応じ訂正・撤回可）</td>
+              <td><a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">L08</a></td>
             </tr>
             <tr>
               <td>期中変更</td>
@@ -230,9 +230,63 @@
       </div>
     </section>
 
+    <section>
+      <h2>4. 訂正・取消・バージョン管理マトリクス（L08 確定分）</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>業務操作 / 状況</th>
+              <th>推奨 FpML 5.12 表現</th>
+              <th><code>isCorrection</code></th>
+              <th><code>correlationId</code> / <code>sequenceNumber</code></th>
+              <th><code>versionedTradeId</code> / UTI / 関連リンク</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>誤記訂正（Correction）</strong><br>（未照合・当初合意不変の入力修正）</td>
+              <td>元と同じルートメッセージで訂正後スナップショットを再送</td>
+              <td><code>true</code></td>
+              <td>同一 <code>correlationId</code> 維持、<code>sequenceNumber</code> を単調増加</td>
+              <td>社内 <code>version</code> を +1（または据置規約）、UTI 維持</td>
+            </tr>
+            <tr>
+              <td><strong>メッセージ撤回（Retraction）</strong><br>（直前の誤送信リクエスト／通知の引き戻し）</td>
+              <td>対になる <code>*Retracted</code>（<code>requestConfirmationRetracted</code> / <code>executionRetracted</code> / <code>executionAdviceRetracted</code>）</td>
+              <td><strong>存在しない</strong>（<code>NonCorrectableRequestMessage</code>）</td>
+              <td>同一 <code>correlationId</code> 維持、<code>sequenceNumber</code> を単調増加</td>
+              <td>イベント本体・<code>party</code> とも省略可（監査要件に応じ対象版を再掲）</td>
+            </tr>
+            <tr>
+              <td><strong>取引取消（Withdrawal）</strong><br>（登録済み誤入力取引の帳簿取り下げ）</td>
+              <td><code>requestConfirmation</code> または <code>executionAdvice</code> 内の <code>withdrawal</code>（<code>executionNotification</code> は不可）</td>
+              <td><code>false</code>（初回）</td>
+              <td>新規 <code>correlationId</code>、<code>sequenceNumber=1</code></td>
+              <td>対象 <code>partyTradeIdentifier</code>＋必須 <code>effectiveDate</code>＋<code>requestedAction</code>（<code>ExpungeRecords</code> / <code>RetainRecords</code>）＋<code>reason</code></td>
+            </tr>
+            <tr>
+              <td><strong>Cancel &amp; Rebook（取消再約定）</strong><br>（相手方・通貨ペア・商品種別等の根幹誤り）</td>
+              <td>旧取引を <code>*Retracted</code> または <code>withdrawal</code> で取消後、新取引を <code>originatingEvent</code>＋<code>trade</code> で新規送信</td>
+              <td>新取引側は <code>false</code></td>
+              <td>新取引側は新規 <code>correlationId</code>、<code>sequenceNumber=1</code></td>
+              <td>新 <code>tradeId</code>（<code>v1</code>）・新 UTI を採番し、<code>linkedTrade</code> で旧取引 ID を監査紐付け</td>
+            </tr>
+            <tr>
+              <td><strong>経済条件変更（Amendment）</strong><br>（双方の新たな合意による期中変更）</td>
+              <td><code>requestConfirmation</code> / <code>executionAdvice</code> / <code>executionNotification</code> 内の <code>amendment</code>（L09 詳述）</td>
+              <td><code>false</code>（初回）</td>
+              <td>新規 <code>correlationId</code>、<code>sequenceNumber=1</code></td>
+              <td>社内 <code>version</code> を +1、UTI 原則維持</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <footer class="lesson-footer">
       <div class="lesson-pager">
-        <a href="../lessons/0007-fx-option-and-strategy-package.html">&larr; L07 FX Option・Strategy・Package へ戻る</a>
+        <a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">&larr; L08 訂正・取消・バージョン管理 へ戻る</a>
         <a href="glossary.html">用語・XSD グロッサリを見る &rarr;</a>
       </div>
       <div class="site-disclaimer">
