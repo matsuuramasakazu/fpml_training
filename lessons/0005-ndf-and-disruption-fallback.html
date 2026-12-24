@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 05: NDF（Non-Deliverable Forward）と Disruption Fallback | FpML 5.12 × FX Booking</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+  <nav class="site-nav" aria-label="サイトナビゲーション">
+    <div class="site-nav-inner">
+      <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
+      <div class="site-nav-links">
+        <a href="index.html">レッスン一覧</a>
+        <a href="0004-fx-spot-forward-split-and-flexible-forward.html">L04</a>
+        <a href="0005-ndf-and-disruption-fallback.html" class="active">L05 NDF・Disruption Fallback</a>
+        <a href="0006-fx-swap-and-multiple-identifiers.html">L06</a>
+        <a href="../reference/glossary.html">用語・XSD グロッサリ</a>
+        <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
+        <a href="../reference/fx-xml-patterns.html">FX XML テンプレート集</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page-container">
+    <header class="lesson-header">
+      <div class="lesson-meta">
+        <span class="badge badge-module">Module 2: コア FX プロダクトの新規約定（Initiation）表現</span>
+        <span class="badge badge-time">目安時間: 20〜25分</span>
+      </div>
+      <h1>Lesson 05: NDF（Non-Deliverable Forward）と Disruption Fallback</h1>
+      <p class="lesson-subtitle"><code>fxSingleLeg</code> 配下の <code>nonDeliverableSettlement</code>（<code>FxCashSettlement</code>）による Fixing Date・Settlement Currency・Rate Source の 2 通りの表現と、<code>disruption</code>（<code>FxDisruption</code>）による Market Disruption Event・Fallback Waterfall 構造を設計する</p>
+    </header>
+
+    <section class="objectives-box" aria-label="到達目標">
+      <h2>このレッスンの到達目標</h2>
+      <ul>
+        <li><code>fxSingleLeg</code> における NDF の約定表現（両通貨想定元本＋<code>nonDeliverableSettlement</code>）と、差額決済額の算定方向、および業務ルール <code>fx-21</code> と XSD 検証の境界を説明できる。</li>
+        <li><code>FxCashSettlement</code> 内の排他選択である <code>fixing</code>（<code>FxFixing</code>）と <code>rateSourceFixing</code>（<code>FxRateSourceFixing</code>）の構造差（<code>xsd:date</code> vs <code>AdjustableDate</code>、ベンダー画面指定 vs EMTA / ISDA Annex A コード）を判断し、適切に使い分けられる。</li>
+        <li><code>FxDisruption</code> の階層構造と <code>fxDisruptionEvent</code>（4 種）・<code>fxDisruptionFallback</code>（6 種）の <code>substitutionGroup</code> 構成を読み解き、EMTA 規約に沿った Fallback Waterfall および Valuation Date / Settlement Date の営業日カレンダー分離を設計できる。</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>1. NDF の約定表現と <code>nonDeliverableSettlement</code> の位置づけ</h2>
+      <p>
+        FpML 5.12 には NDF 専用の商品ルート要素は存在せず、<strong>NDF も通常の FX Forward と同じく <code>fxSingleLeg</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:1470</span>、型 <code>FxSingleLeg</code> <span class="xsd-ref">:1037</span>）で表現</strong>します。<code>FxCoreDetails.model</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:1555</span>）の末尾に定義された 2 つの省略可能（<code>minOccurs="0"</code>）要素を付加することで、差額決済取引（NDF）および市場混乱時のフォールバック条項を記述します。
+      </p>
+      <ul>
+        <li><strong>7 番目: <code>nonDeliverableSettlement</code></strong>（型 <code>FxCashSettlement</code>、<span class="xsd-ref">fpml-fx-5-12.xsd:1600</span>、<code>minOccurs="0"</code>）：決済通貨・Fixing 日・参照レートソースを指定し、当該 <code>fxSingleLeg</code> が元本交換を伴わない差額決済（NDF）であることを表します。</li>
+        <li><strong>8 番目: <code>disruption</code></strong>（型 <code>FxDisruption</code>、<span class="xsd-ref">fpml-fx-5-12.xsd:1605</span>、<code>minOccurs="0" maxOccurs="unbounded"</code>）：Market Disruption Event と適用する Fallback の順序を定義します。クロス NDF のように複数の通貨ペアを監視する取引に備え、複数回の記述が可能です。</li>
+      </ul>
+
+      <h3>1.1 両通貨想定元本の記述と差額決済額の算定</h3>
+      <p>
+        NDF は実際には決済通貨（例：USD）のみで差額決済されますが、FpML 5.12 では物理受渡のフォワードと同様に、<code>exchangedCurrency1</code> と <code>exchangedCurrency2</code> の双方に想定元本と支払・受取方向を記述します（公式サンプル <code>fx-ex07-non-deliverable-forward.xml</code>・<code>fx-ex28-non-deliverable-w-disruption.xml</code>）。この 2 通貨の方向定義によって、Fixing 確定時の差額決済の支払方向が一意に決まります。
+      </p>
+      <p>
+        例として <code>fx-ex07</code> の USD/INR NDF（<code>party1</code> が INR 434,000,000 支払・USD 10,000,000 受取、約定レート <i>R</i><sub>fwd</sub> = 43.40 INR/USD）を考えます。決済通貨 USD の想定元本を <i>N</i><sub>USD</sub>、参照通貨 INR の想定元本を <i>N</i><sub>INR</sub>、Fixing Date に確定したスポットレートを <i>R</i><sub>fix</sub>（INR per USD）とすると、決済日（<code>valueDate</code>）に授受する差額決済額（USD）は次の式で表されます。
+      </p>
+      <math display="block">
+        <mtext>Settlement Amount (USD)</mtext>
+        <mo>=</mo>
+        <msub><mi>N</mi><mtext>USD</mtext></msub>
+        <mo>&minus;</mo>
+        <mfrac>
+          <msub><mi>N</mi><mtext>INR</mtext></msub>
+          <msub><mi>R</mi><mtext>fix</mtext></msub>
+        </mfrac>
+        <mo>=</mo>
+        <msub><mi>N</mi><mtext>USD</mtext></msub>
+        <mo>&times;</mo>
+        <mfrac>
+          <mrow>
+            <msub><mi>R</mi><mtext>fix</mtext></msub>
+            <mo>&minus;</mo>
+            <msub><mi>R</mi><mtext>fwd</mtext></msub>
+          </mrow>
+          <msub><mi>R</mi><mtext>fix</mtext></msub>
+        </mfrac>
+      </math>
+      <p>
+        計算結果が正（<i>R</i><sub>fix</sub> &gt; <i>R</i><sub>fwd</sub>、すなわち INR 安・USD 高）であれば <code>exchangedCurrency1</code>（USD）の支払側である <code>party2</code> が <code>party1</code> へ差額 USD を支払い、負であれば逆に <code>party1</code> が <code>party2</code> へ差額 USD を支払います。また、実務上は物理送金が発生しない参照通貨（INR / BRL / KRW 等）側の <code>exchangedCurrency</code> には外部 SSI（<code>settlementInformation</code>）を付与せず、差額決済が発生する決済通貨側のみで決済指図を管理します。
+      </p>
+
+      <div class="callout callout-warning">
+        <div class="callout-title">XSD 検証と FpML 業務ルール <code>fx-21</code> の境界（<code>forwardPoints</code> 要件）</div>
+        <p>
+          ワークスペースの違反テストケース <code>validation/invalid-testcases/invalid-fx-21-01.xml</code> には、<code>fxSingleLeg</code> に対する公式業務ルール <strong><code>fx-21</code>（If <code>nonDeliverableSettlement</code> exists, then <code>exchangeRate/forwardPoints</code> must exist）</strong> が記録されています（FX Swap 用の同等ルールが <code>invalid-fx-51-01.xml</code> の <code>fx-51</code> です）。
+        </p>
+        <p>
+          <code>ExchangeRate</code> の入れ子シーケンス制約（L04 第2節）と合わせると、<code>fx-21</code> を満たすには <code>spotRate</code> と <code>forwardPoints</code> の両方を記載する必要があります。一方、<code>invalid-fx-21-01.xml</code> は <strong>XSD 検証（<code>fpml-main-5-12.xsd</code>）単体ではエラーにならず通過します</strong>。オフショア NDF 市場では All-in レートのみで約定する慣行も多いため、対外照合基盤や社内バリデーションで <code>fx-21</code> を必須とするか緩和するかは、インターフェース設計時に明示的な合意が必要です。
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. <code>FxCashSettlement</code> の構造と 2 通りの Fixing 表現</h2>
+      <p>
+        <code>nonDeliverableSettlement</code> の型である <code>FxCashSettlement</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:1763</span>）は、NDF だけでなく現金決済型 FX オプション（NDO：L07）でも共通利用される型です。この型の設計上の分岐点は、<strong><code>fixing</code> と <code>rateSourceFixing</code> が <code>xsd:choice</code> で排他選択になっている点</strong>と、<strong>両者で <code>fixingDate</code> の型と必須性が異なる点</strong>です。
+      </p>
+
+      <div class="diagram-box" role="img" aria-label="FxCashSettlement の要素順と fixing / rateSourceFixing の排他構造">
+        <svg viewBox="0 0 860 355" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:840px;margin:0 auto;">
+          <rect x="12" y="10" width="836" height="335" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.3"/>
+          <text x="26" y="33" font-size="12.5" font-weight="700" font-family="monospace" fill="#0f172a">&lt;nonDeliverableSettlement&gt; : FxCashSettlement (fpml-shared-5-12.xsd:1763) — xsd:sequence</text>
+
+          <!-- Top elements -->
+          <rect x="26" y="46" width="260" height="42" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+          <text x="38" y="65" font-size="11.2" font-weight="700" font-family="monospace" fill="#1e3a8a">1. &lt;settlementCurrency&gt;</text>
+          <text x="38" y="80" font-size="10" fill="#1e40af">[必須, Currency] 決済通貨 (例: USD)</text>
+
+          <rect x="300" y="46" width="256" height="42" rx="5" fill="#ffffff" stroke="#94a3b8"/>
+          <text x="312" y="65" font-size="11" font-family="monospace" fill="#0f172a">2. &lt;referenceCurrency&gt;</text>
+          <text x="312" y="80" font-size="10" fill="#475569">[省略可, 0..1] 参照通貨 (例: BRL)</text>
+
+          <rect x="570" y="46" width="264" height="42" rx="5" fill="#ffffff" stroke="#94a3b8"/>
+          <text x="582" y="65" font-size="11" font-family="monospace" fill="#0f172a">3. &lt;notionalAmount&gt;</text>
+          <text x="582" y="80" font-size="10" fill="#475569">[省略可, 0..1, PositiveMoney]</text>
+
+          <!-- Choice container -->
+          <rect x="26" y="100" width="808" height="186" rx="6" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.4"/>
+          <text x="38" y="121" font-size="11.2" font-weight="700" font-family="monospace" fill="#115e59">4. xsd:choice [省略可, minOccurs="0"] — 以下のいずれか一方のみ（両方の混在は XSD 違反）</text>
+
+          <!-- Left: fixing -->
+          <rect x="38" y="132" width="380" height="142" rx="5" fill="#ffffff" stroke="#0f766e"/>
+          <text x="50" y="152" font-size="11.2" font-weight="700" font-family="monospace" fill="#0f172a">A. &lt;fixing&gt; [1..&infin;, FxFixing :1840]</text>
+          <text x="50" y="170" font-size="10.2" font-family="monospace" fill="#1e3a8a">&bull; &lt;quotedCurrencyPair&gt; [必須]</text>
+          <text x="50" y="188" font-size="10.2" font-family="monospace" fill="#b45309">&bull; &lt;fixingDate&gt; [省略可, 単純な xsd:date]</text>
+          <text x="50" y="206" font-size="10.2" font-family="monospace" fill="#334155">&bull; &lt;fxSpotRateSource&gt; [省略可, :1906]</text>
+          <text x="64" y="222" font-size="9.8" font-family="monospace" fill="#475569">- primaryRateSource (rateSource + Page)</text>
+          <text x="64" y="237" font-size="9.8" font-family="monospace" fill="#475569">- secondaryRateSource [省略可]</text>
+          <text x="64" y="252" font-size="9.8" font-family="monospace" fill="#475569">- fixingTime (BusinessCenterTime) [省略可]</text>
+          <text x="50" y="268" font-size="9.6" fill="#64748b">代表例: fx-ex07 (Reuters / RBIB / 14:30 INMU)</text>
+
+          <!-- Right: rateSourceFixing -->
+          <rect x="436" y="132" width="386" height="142" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.3"/>
+          <text x="448" y="152" font-size="11.2" font-weight="700" font-family="monospace" fill="#1e3a8a">B. &lt;rateSourceFixing&gt; [1..&infin;, FxRateSourceFixing :1879]</text>
+          <text x="448" y="170" font-size="10.2" font-family="monospace" fill="#1e3a8a">&bull; &lt;settlementRateSource&gt; [必須, xsd:choice]</text>
+          <text x="462" y="186" font-size="9.8" font-family="monospace" fill="#1e40af">- &lt;settlementRateOption&gt; (EMTA/ISDA 例: BRL09)</text>
+          <text x="462" y="201" font-size="9.8" font-family="monospace" fill="#475569">- &lt;nonstandardSettlementRate&gt; (FxInformationSource)</text>
+          <text x="448" y="221" font-size="10.2" font-family="monospace" fill="#b45309">&bull; &lt;fixingDate&gt; [必須, AdjustableDate]</text>
+          <text x="462" y="237" font-size="9.8" font-family="monospace" fill="#475569">- unadjustedDate + dateAdjustments</text>
+          <text x="462" y="252" font-size="9.8" font-family="monospace" fill="#475569">  (businessDayConvention + businessCenters)</text>
+          <text x="448" y="268" font-size="9.6" fill="#1e40af">代表例: fx-ex28 (BRL09 + AdjustableDate)</text>
+
+          <!-- Bottom element -->
+          <rect x="26" y="296" width="808" height="38" rx="5" fill="#ffffff" stroke="#94a3b8"/>
+          <text x="38" y="319" font-size="11" font-family="monospace" fill="#0f172a">5. &lt;settlementDate&gt; [省略可, 0..1, AdjustableDate] — 決済日の営業日調整規約を保持する場合に使用</text>
+        </svg>
+        <div class="diagram-caption">図1: <code>FxCashSettlement</code>（<code>fpml-shared-5-12.xsd:1763</code>）の構成と 2 通りの Fixing 表現</div>
+      </div>
+
+      <h3>2.1 <code>fixing</code> と <code>rateSourceFixing</code> の比較</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>比較軸</th>
+              <th><code>fixing</code>（<code>FxFixing</code>、<span class="xsd-ref">fpml-shared:1840</span>）</th>
+              <th><code>rateSourceFixing</code>（<code>FxRateSourceFixing</code>、<span class="xsd-ref">fpml-shared:1879</span>）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>参照レート指定方法</strong></td>
+              <td><code>fxSpotRateSource</code> 内でベンダー名（<code>rateSource</code>）・画面コード（<code>rateSourcePage</code>）・公表時刻（<code>fixingTime</code>）を個別記述</td>
+              <td><code>settlementRateSource</code> 内で ISDA 1998 Annex A / EMTA 標準コード（<code>settlementRateOption</code>、例：<code>BRL09</code>・<code>INR01</code>・<code>KRW02</code>）を 1 コード指定（非定型時のみ <code>nonstandardSettlementRate</code>）</td>
+            </tr>
+            <tr>
+              <td><strong>通貨ペア・時刻の記述</strong></td>
+              <td><code>quotedCurrencyPair</code>（必須）と <code>fixingTime</code>（省略可）を明示</td>
+              <td><code>settlementRateOption</code> のコード定義自体に、対象通貨ペア・参照画面・公表時刻・基準都市が含まれる</td>
+            </tr>
+            <tr>
+              <td><strong><code>fixingDate</code> の型と必須性</strong></td>
+              <td><strong>単純な <code>xsd:date</code>（省略可 0..1）</strong>。営業日調整ルールを保持できない</td>
+              <td><strong><code>AdjustableDate</code>（必須 1）</strong>。<code>unadjustedDate</code> と <code>dateAdjustments</code>（規約＋カレンダー）を保持可能</td>
+            </tr>
+            <tr>
+              <td><strong><code>disruption</code> との親和性</strong></td>
+              <td><code>disruption</code> 内のレートソースは <code>SettlementRateOption</code> 型のため、コード体系が分離しやすい</td>
+              <td><code>disruption</code> 内の <code>primaryRateSource</code> / <code>secondaryRateSource</code> と同じ <code>SettlementRateOption</code> コードで一貫管理できる</td>
+            </tr>
+            <tr>
+              <td><strong>ワークスペース代表サンプル</strong></td>
+              <td><code>fx-ex07-non-deliverable-forward.xml</code>（USD/INR）</td>
+              <td><code>fx-ex28-non-deliverable-w-disruption.xml</code>（BRL/USD）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        なお、<code>fixing</code>・<code>rateSourceFixing</code> はどちらも <code>maxOccurs="unbounded"</code> です。これは、取引通貨ペア以外の第 3 通貨で差額決済するクロス NDF（例：EUR/INR を EUR 決済するため、USD/INR と EUR/USD の 2 本の Fixing レートを参照するケース）で複数の Fixing 条件を並列記述できるようにするためです（<span class="xsd-ref">fpml-shared-5-12.xsd:1782</span>）。
+      </p>
+
+      <h3>2.2 完全 XML 例 1: ベンダー画面指定（<code>fixing</code>）による USD/INR NDF</h3>
+      <p>
+        <code>fx-ex07-non-deliverable-forward.xml</code> のパターンに基づき、<code>fixing</code>（<code>FxFixing</code>）を用いた <code>requestConfirmation</code> の構成例を示します。<code>fixingDate</code> が単純な <code>xsd:date</code> である点と、<code>fxSpotRateSource</code> 配下の <code>primaryRateSource</code>・<code>fixingTime</code> の構造を確認してください。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 1: USD/INR NDF（fixing 方式、requestConfirmation）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-20261224-NDF01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T09:15:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>FX-NDF-001<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>NDF-INR-20261224-01<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+      <span class="xml-tag">&lt;productType&gt;</span>ForeignExchange:NDF<span class="xml-tag">&lt;/productType&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;settlementInformation&gt;</span><span class="xml-tag">&lt;standardSettlementStyle&gt;</span>Standard<span class="xml-tag">&lt;/standardSettlementStyle&gt;</span><span class="xml-tag">&lt;/settlementInformation&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>INR<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>855000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+      <span class="xml-tag">&lt;dealtCurrency&gt;</span>ExchangedCurrency1<span class="xml-tag">&lt;/dealtCurrency&gt;</span>
+      <span class="xml-tag">&lt;tenorPeriod&gt;</span><span class="xml-tag">&lt;periodMultiplier&gt;</span>3<span class="xml-tag">&lt;/periodMultiplier&gt;</span><span class="xml-tag">&lt;period&gt;</span>M<span class="xml-tag">&lt;/period&gt;</span><span class="xml-tag">&lt;/tenorPeriod&gt;</span>
+      <span class="xml-tag">&lt;valueDate&gt;</span>2027-03-29<span class="xml-tag">&lt;/valueDate&gt;</span>
+      <span class="xml-tag">&lt;exchangeRate&gt;</span>
+        <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span>
+          <span class="xml-tag">&lt;currency2&gt;</span>INR<span class="xml-tag">&lt;/currency2&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+        <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+        <span class="xml-tag">&lt;rate&gt;</span>85.50<span class="xml-tag">&lt;/rate&gt;</span>
+        <span class="xml-tag">&lt;spotRate&gt;</span>84.80<span class="xml-tag">&lt;/spotRate&gt;</span>
+        <span class="xml-tag">&lt;forwardPoints&gt;</span>0.70<span class="xml-tag">&lt;/forwardPoints&gt;</span>
+      <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+      <span class="xml-tag">&lt;nonDeliverableSettlement&gt;</span>
+        <span class="xml-tag">&lt;settlementCurrency&gt;</span>USD<span class="xml-tag">&lt;/settlementCurrency&gt;</span>
+        <span class="xml-tag">&lt;referenceCurrency&gt;</span>INR<span class="xml-tag">&lt;/referenceCurrency&gt;</span>
+        <span class="xml-tag">&lt;fixing&gt;</span>
+          <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+            <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span>
+            <span class="xml-tag">&lt;currency2&gt;</span>INR<span class="xml-tag">&lt;/currency2&gt;</span>
+            <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+          <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;fixingDate&gt;</span>2027-03-25<span class="xml-tag">&lt;/fixingDate&gt;</span>
+          <span class="xml-tag">&lt;fxSpotRateSource&gt;</span>
+            <span class="xml-tag">&lt;primaryRateSource&gt;</span>
+              <span class="xml-tag">&lt;rateSource&gt;</span>Reuters<span class="xml-tag">&lt;/rateSource&gt;</span>
+              <span class="xml-tag">&lt;rateSourcePage&gt;</span>RBIB<span class="xml-tag">&lt;/rateSourcePage&gt;</span>
+            <span class="xml-tag">&lt;/primaryRateSource&gt;</span>
+            <span class="xml-tag">&lt;fixingTime&gt;</span>
+              <span class="xml-tag">&lt;hourMinuteTime&gt;</span>13:30:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span>
+              <span class="xml-tag">&lt;businessCenter&gt;</span>INMU<span class="xml-tag">&lt;/businessCenter&gt;</span>
+            <span class="xml-tag">&lt;/fixingTime&gt;</span>
+          <span class="xml-tag">&lt;/fxSpotRateSource&gt;</span>
+        <span class="xml-tag">&lt;/fixing&gt;</span>
+      <span class="xml-tag">&lt;/nonDeliverableSettlement&gt;</span>
+    <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>BFM8T61CT2L1QCEMIK50<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. Market Disruption と Fallback 構造（<code>FxDisruption</code>）</h2>
+      <p>
+        新興国通貨 NDF では、Fixing 当日に中央銀行・公表機関のレート配信が停止する（Price Source Disruption）、突発的休日（Unscheduled Holiday）が宣言される、あるいは公定レートと市場レートが大きく乖離する（Price Materiality / Dual Exchange Rate）といった事態に備え、契約時点で Disruption Event と Fallback の適用順序を合意しておきます。FpML 5.12 ではこれを <code>fxSingleLeg/disruption</code>（型 <code>FxDisruption</code>、<span class="xsd-ref">fpml-fx-5-12.xsd:428</span>）で構造化します。
+      </p>
+
+      <div class="diagram-box" role="img" aria-label="FxDisruption と substitutionGroup による Event / Fallback 構造">
+        <svg viewBox="0 0 860 325" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:840px;margin:0 auto;">
+          <rect x="12" y="10" width="836" height="305" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.3"/>
+          <text x="26" y="33" font-size="12.5" font-weight="700" font-family="monospace" fill="#0f172a">&lt;disruption&gt; : FxDisruption [0..&infin;] (fpml-fx-5-12.xsd:428) — xsd:sequence</text>
+
+          <!-- baseCurrency & referenceCurrency -->
+          <rect x="26" y="46" width="394" height="36" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.4"/>
+          <text x="38" y="68" font-size="11" font-weight="700" font-family="monospace" fill="#1e3a8a">1. &lt;baseCurrency&gt; [必須] 例: USD (決済通貨/仲介通貨)</text>
+
+          <rect x="440" y="46" width="394" height="36" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.4"/>
+          <text x="452" y="68" font-size="11" font-weight="700" font-family="monospace" fill="#1e3a8a">2. &lt;referenceCurrency&gt; [必須] 例: BRL (監視対象通貨)</text>
+
+          <!-- provisions box -->
+          <rect x="26" y="94" width="808" height="208" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="1.4"/>
+          <text x="38" y="115" font-size="11.2" font-weight="700" font-family="monospace" fill="#115e59">3. &lt;provisions&gt; : FxDisruptionProvisions [必須, 1..&infin;] (:476)</text>
+
+          <!-- events -->
+          <rect x="40" y="128" width="376" height="122" rx="5" fill="#fffbeb" stroke="#d97706"/>
+          <text x="52" y="147" font-size="11" font-weight="700" font-family="monospace" fill="#92400e">a. &lt;events&gt; [必須] — fxDisruptionEvent [1..&infin;]</text>
+          <text x="52" y="166" font-size="10.2" font-family="monospace" fill="#0f172a">&bull; &lt;priceSourceDisruption /&gt; (:1535)</text>
+          <text x="52" y="184" font-size="10.2" font-family="monospace" fill="#0f172a">&bull; &lt;priceMateriality&gt; (:1540, ソース+percentage)</text>
+          <text x="52" y="202" font-size="10.2" font-family="monospace" fill="#0f172a">&bull; &lt;dualExchangeRate /&gt; (:1500)</text>
+          <text x="52" y="220" font-size="10.2" font-family="monospace" fill="#0f172a">&bull; &lt;exchangeRestrictions /&gt; (:1505)</text>
+          <text x="52" y="240" font-size="9.5" fill="#78350f">列挙したいずれか 1 つが発生すると fallbacks を発動</text>
+
+          <!-- fallbacks -->
+          <rect x="434" y="128" width="386" height="122" rx="5" fill="#eff6ff" stroke="#1d4ed8"/>
+          <text x="446" y="147" font-size="11" font-weight="700" font-family="monospace" fill="#1e3a8a">b. &lt;fallbacks&gt; [必須] — fxDisruptionFallback [1..&infin;]</text>
+          <text x="446" y="165" font-size="10" font-family="monospace" fill="#0f172a">1) &lt;fallbackReferencePrice&gt; (:1510, 代替ソース)</text>
+          <text x="446" y="181" font-size="10" font-family="monospace" fill="#0f172a">2) &lt;valuationPostponement&gt; (:1550, 最大日数)</text>
+          <text x="446" y="197" font-size="10" font-family="monospace" fill="#0f172a">3) &lt;settlementPostponement&gt; (:1545, 最大日数)</text>
+          <text x="446" y="213" font-size="10" font-family="monospace" fill="#0f172a">4) &lt;calculationAgentDetermination /&gt; (:1495)</text>
+          <text x="446" y="229" font-size="10" font-family="monospace" fill="#0f172a">5) &lt;nonDeliverableSubstitute&gt; (:1530) / &lt;noFaultTermination /&gt;</text>
+          <text x="446" y="244" font-size="9.5" fill="#1e40af">記載順（Waterfall）が実務上の適用優先順位を表す</text>
+
+          <!-- applicableTerms -->
+          <rect x="40" y="258" width="780" height="32" rx="5" fill="#f1f5f9" stroke="#cbd5e1"/>
+          <text x="52" y="278" font-size="10.5" font-family="monospace" fill="#334155">c. &lt;applicableTerms&gt; [省略可, 0..1, FxTemplateTerms :1187] — 準拠テンプレート規約（例: EMTA / ISDA）</text>
+        </svg>
+        <div class="diagram-caption">図2: <code>FxDisruption</code>（<code>fpml-fx-5-12.xsd:428</code>）の階層構造と <code>substitutionGroup</code> メンバー</div>
+      </div>
+
+      <h3>3.1 <code>fxDisruptionEvent</code> と <code>fxDisruptionFallback</code> の具体要素一覧</h3>
+      <p>
+        <code>events</code>（<code>FxDisruptionEvents</code>、<span class="xsd-ref">fpml-fx-5-12.xsd:455</span>）は抽象要素 <code>fxDisruptionEvent</code>（<span class="xsd-ref">:1515</span>）を、<code>fallbacks</code>（<code>FxDisruptionFallbacks</code>、<span class="xsd-ref">:468</span>）は抽象要素 <code>fxDisruptionFallback</code>（<span class="xsd-ref">:1520</span>）をそれぞれ参照しています。XSD の <code>substitutionGroup</code> 機構により、次の具体要素を組み合わせて記述でき、将来的な拡張や自社スキーム拡張にも対応できる設計になっています。また、異なるイベント群に対して異なるフォールバック列を割り当てたい場合は、<code>provisions</code> ブロック自体を複数並べます。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>区分</th>
+              <th>具体要素名 / 型</th>
+              <th>XSD 行番号</th>
+              <th>子要素・業務上の意味</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td rowspan="4"><strong>Event</strong><br>(<code>fxDisruptionEvent</code>)</td>
+              <td><code>priceSourceDisruption</code><br>(<code>FxDisruptionEvent</code>)</td>
+              <td><code>fpml-fx:1535</code></td>
+              <td>空要素。合意した Settlement Rate Option から Valuation Date のスポットレートを取得できない事象。</td>
+            </tr>
+            <tr>
+              <td><code>priceMateriality</code><br>(<code>PriceMateriality</code>)</td>
+              <td><code>fpml-fx:1371, 1540</code></td>
+              <td><code>PrioritizedRateSource.model</code>（<code>primaryRateSource</code> 必須＋<code>secondaryRateSource</code> 0..&infin;）＋ <code>percentage</code>（必須）。主ソースと副ソースの乖離が閾値以上となる事象。</td>
+            </tr>
+            <tr>
+              <td><code>dualExchangeRate</code><br>(<code>FxDisruptionEvent</code>)</td>
+              <td><code>fpml-fx:1500</code></td>
+              <td>空要素。指定の Settlement Rate Option に該当する為替レートが 2 つ以上並立する二重相場事象。</td>
+            </tr>
+            <tr>
+              <td><code>exchangeRestrictions</code><br>(<code>FxDisruptionEvent</code>)</td>
+              <td><code>fpml-fx:1505</code></td>
+              <td>空要素。為替規制等によりいずれかの通貨での決済が禁止または著しく制限される事象。</td>
+            </tr>
+            <tr>
+              <td rowspan="6"><strong>Fallback</strong><br>(<code>fxDisruptionFallback</code>)</td>
+              <td><code>fallbackReferencePrice</code><br>(<code>FxFallbackReferencePrice</code>)</td>
+              <td><code>fpml-fx:529, 1510</code></td>
+              <td><code>PrioritizedRateSource.model</code>（<code>primaryRateSource</code> 必須＋<code>secondaryRateSource</code> 0..&infin;、型は <code>SettlementRateOption</code>）による代替レートソース参照。</td>
+            </tr>
+            <tr>
+              <td><code>valuationPostponement</code><br>(<code>Postponement</code>)</td>
+              <td><code>fpml-fx:1338, 1550</code></td>
+              <td>省略可能な <code>maximumNumberOfDays</code>（<code>xsd:positiveInteger</code>）を持つ。Disruption 解消後最初の営業日まで Valuation Date を延期（上限日数まで）。</td>
+            </tr>
+            <tr>
+              <td><code>settlementPostponement</code><br>(<code>Postponement</code>)</td>
+              <td><code>fpml-fx:1338, 1545</code></td>
+              <td>省略可能な <code>maximumNumberOfDays</code> を持つ。Disruption 解消後最初の営業日まで Settlement Date を延期。</td>
+            </tr>
+            <tr>
+              <td><code>calculationAgentDetermination</code><br>(<code>FxDisruptionFallback</code>)</td>
+              <td><code>fpml-fx:1495</code></td>
+              <td>空要素。計算代理人（Calculation Agent）が利用可能な情報を踏まえ誠実かつ合理的にスポットレートを決定。Waterfall 末尾の最終手段として多用される。</td>
+            </tr>
+            <tr>
+              <td><code>nonDeliverableSubstitute</code><br>(<code>NonDeliverableSubstitute</code>)</td>
+              <td><code>fpml-fx:1322, 1530</code></td>
+              <td>必須の <code>currency</code>（<code>Currency</code>）を持つ。当初通貨での受渡不能時に代替通貨の相当額で決済する条項。</td>
+            </tr>
+            <tr>
+              <td><code>noFaultTermination</code><br>(<code>FxDisruptionFallback</code>)</td>
+              <td><code>fpml-fx:1525</code></td>
+              <td>空要素。所定の条件を満たした場合に無過失終了（No-Fault Termination）とする条項。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout-warning">
+        <div class="callout-title">一次ソース上の注意点：<code>PriceMateriality/percentage</code> の単位（XSD 定義 vs <code>fx-ex28</code> サンプル）</div>
+        <p>
+          <code>PriceMateriality/percentage</code> の型である <code>Percentage</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:103-108</span>）および <code>PriceMateriality</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:1379-1384</span>）の XSD ドキュメントには、<strong>「base 100 のパーセント単位であり、5% なら <code>5</code> と表記する（<code>A value expressed in percentage units i.e. 5 means 5%.</code>）」</strong>と明記されています。
+        </p>
+        <p>
+          ところが、ワークスペース内の公式サンプル <code>fx-ex28-non-deliverable-w-disruption.xml:91</code> では <code>&lt;percentage&gt;0.03&lt;/percentage&gt;</code>（小数表現）と記述されています。<code>Percentage</code> 型は XSD 上単なる <code>xsd:decimal</code> の制限型であるため <code>3</code> も <code>0.03</code> も XSD 検証を通過します。対外照合や Booking マッピングでは、<strong>XSD 仕様（base 100：3% なら <code>3</code>）を基準としつつ、接続先の照合基盤・相手方実装が base 100 と小数（0.03）のどちらを採用しているかを必ず事前検証</strong>してください。
+        </p>
+      </div>
+
+      <h3>3.2 完全 XML 例 2: EMTA <code>rateSourceFixing</code> と <code>disruption</code> を備えた USD/BRL NDF</h3>
+      <p>
+        <code>fx-ex28-non-deliverable-w-disruption.xml</code> の構造をベースに、EMTA 標準コード（<code>BRL09</code> = BRL PTAX、代替 <code>BRL12</code> = EMTA BRL Indicative Survey）を用い、<code>valuationPostponement</code> に <code>maximumNumberOfDays</code>（14 日）を明示し、<code>PriceMateriality/percentage</code> を XSD ドキュメント準拠の base 100（<code>3</code> = 3%）で記述した完全 XML 例です。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 2: USD/BRL NDF（EMTA rateSourceFixing ＋ disruption、requestConfirmation）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-20261224-NDF02<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T10:00:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>FX-NDF-BRL-002<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>NDF-BRL-20261224-02<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+      <span class="xml-tag">&lt;productType&gt;</span>ForeignExchange:NDF<span class="xml-tag">&lt;/productType&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>BRL<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>30000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+      <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>5000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;settlementInformation&gt;</span><span class="xml-tag">&lt;standardSettlementStyle&gt;</span>Standard<span class="xml-tag">&lt;/standardSettlementStyle&gt;</span><span class="xml-tag">&lt;/settlementInformation&gt;</span>
+      <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+      <span class="xml-tag">&lt;dealtCurrency&gt;</span>ExchangedCurrency2<span class="xml-tag">&lt;/dealtCurrency&gt;</span>
+      <span class="xml-tag">&lt;tenorPeriod&gt;</span><span class="xml-tag">&lt;periodMultiplier&gt;</span>6<span class="xml-tag">&lt;/periodMultiplier&gt;</span><span class="xml-tag">&lt;period&gt;</span>M<span class="xml-tag">&lt;/period&gt;</span><span class="xml-tag">&lt;/tenorPeriod&gt;</span>
+      <span class="xml-tag">&lt;valueDate&gt;</span>2027-06-28<span class="xml-tag">&lt;/valueDate&gt;</span>
+      <span class="xml-tag">&lt;exchangeRate&gt;</span>
+        <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span>
+          <span class="xml-tag">&lt;currency2&gt;</span>BRL<span class="xml-tag">&lt;/currency2&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+        <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+        <span class="xml-tag">&lt;rate&gt;</span>6.0000<span class="xml-tag">&lt;/rate&gt;</span>
+        <span class="xml-tag">&lt;spotRate&gt;</span>5.8500<span class="xml-tag">&lt;/spotRate&gt;</span>
+        <span class="xml-tag">&lt;forwardPoints&gt;</span>0.1500<span class="xml-tag">&lt;/forwardPoints&gt;</span>
+      <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+      <span class="xml-tag">&lt;nonDeliverableSettlement&gt;</span>
+        <span class="xml-tag">&lt;settlementCurrency&gt;</span>USD<span class="xml-tag">&lt;/settlementCurrency&gt;</span>
+        <span class="xml-tag">&lt;referenceCurrency&gt;</span>BRL<span class="xml-tag">&lt;/referenceCurrency&gt;</span>
+        <span class="xml-tag">&lt;rateSourceFixing&gt;</span>
+          <span class="xml-tag">&lt;settlementRateSource&gt;</span>
+            <span class="xml-tag">&lt;settlementRateOption&gt;</span>BRL09<span class="xml-tag">&lt;/settlementRateOption&gt;</span>
+          <span class="xml-tag">&lt;/settlementRateSource&gt;</span>
+          <span class="xml-tag">&lt;fixingDate&gt;</span>
+            <span class="xml-tag">&lt;unadjustedDate&gt;</span>2027-06-24<span class="xml-tag">&lt;/unadjustedDate&gt;</span>
+            <span class="xml-tag">&lt;dateAdjustments&gt;</span>
+              <span class="xml-tag">&lt;businessDayConvention&gt;</span>PRECEDING<span class="xml-tag">&lt;/businessDayConvention&gt;</span>
+              <span class="xml-tag">&lt;businessCenters&gt;</span>
+                <span class="xml-tag">&lt;businessCenter&gt;</span>BRSP<span class="xml-tag">&lt;/businessCenter&gt;</span>
+              <span class="xml-tag">&lt;/businessCenters&gt;</span>
+            <span class="xml-tag">&lt;/dateAdjustments&gt;</span>
+          <span class="xml-tag">&lt;/fixingDate&gt;</span>
+        <span class="xml-tag">&lt;/rateSourceFixing&gt;</span>
+        <span class="xml-tag">&lt;settlementDate&gt;</span>
+          <span class="xml-tag">&lt;unadjustedDate&gt;</span>2027-06-28<span class="xml-tag">&lt;/unadjustedDate&gt;</span>
+          <span class="xml-tag">&lt;dateAdjustments&gt;</span>
+            <span class="xml-tag">&lt;businessDayConvention&gt;</span>FOLLOWING<span class="xml-tag">&lt;/businessDayConvention&gt;</span>
+            <span class="xml-tag">&lt;businessCenters&gt;</span>
+              <span class="xml-tag">&lt;businessCenter&gt;</span>USNY<span class="xml-tag">&lt;/businessCenter&gt;</span>
+            <span class="xml-tag">&lt;/businessCenters&gt;</span>
+          <span class="xml-tag">&lt;/dateAdjustments&gt;</span>
+        <span class="xml-tag">&lt;/settlementDate&gt;</span>
+      <span class="xml-tag">&lt;/nonDeliverableSettlement&gt;</span>
+      <span class="xml-tag">&lt;disruption&gt;</span>
+        <span class="xml-tag">&lt;baseCurrency&gt;</span>USD<span class="xml-tag">&lt;/baseCurrency&gt;</span>
+        <span class="xml-tag">&lt;referenceCurrency&gt;</span>BRL<span class="xml-tag">&lt;/referenceCurrency&gt;</span>
+        <span class="xml-tag">&lt;provisions&gt;</span>
+          <span class="xml-tag">&lt;events&gt;</span>
+            <span class="xml-tag">&lt;priceSourceDisruption</span> <span class="xml-tag">/&gt;</span>
+            <span class="xml-tag">&lt;priceMateriality&gt;</span>
+              <span class="xml-tag">&lt;primaryRateSource&gt;</span>BRL09<span class="xml-tag">&lt;/primaryRateSource&gt;</span>
+              <span class="xml-tag">&lt;secondaryRateSource&gt;</span>BRL12<span class="xml-tag">&lt;/secondaryRateSource&gt;</span>
+              <span class="xml-tag">&lt;percentage&gt;</span>3<span class="xml-tag">&lt;/percentage&gt;</span>
+            <span class="xml-tag">&lt;/priceMateriality&gt;</span>
+          <span class="xml-tag">&lt;/events&gt;</span>
+          <span class="xml-tag">&lt;fallbacks&gt;</span>
+            <span class="xml-tag">&lt;fallbackReferencePrice&gt;</span>
+              <span class="xml-tag">&lt;primaryRateSource&gt;</span>BRL09<span class="xml-tag">&lt;/primaryRateSource&gt;</span>
+              <span class="xml-tag">&lt;secondaryRateSource&gt;</span>BRL12<span class="xml-tag">&lt;/secondaryRateSource&gt;</span>
+            <span class="xml-tag">&lt;/fallbackReferencePrice&gt;</span>
+            <span class="xml-tag">&lt;valuationPostponement&gt;</span>
+              <span class="xml-tag">&lt;maximumNumberOfDays&gt;</span>14<span class="xml-tag">&lt;/maximumNumberOfDays&gt;</span>
+            <span class="xml-tag">&lt;/valuationPostponement&gt;</span>
+            <span class="xml-tag">&lt;calculationAgentDetermination</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;/fallbacks&gt;</span>
+          <span class="xml-tag">&lt;applicableTerms&gt;</span>EMTA<span class="xml-tag">&lt;/applicableTerms&gt;</span>
+        <span class="xml-tag">&lt;/provisions&gt;</span>
+      <span class="xml-tag">&lt;/disruption&gt;</span>
+    <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>BFM8T61CT2L1QCEMIK50<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. フロント Booking 実務マッピング</h2>
+
+      <div class="callout callout-practice">
+        <div class="callout-title">実務論点 1: EMTA / ISDA 定型 Fixing ソースのコード化とマスタ管理</div>
+        <p>
+          NDF の対外 STP 照合や社内 Booking マスタ設計では、ベンダー画面名（<code>Reuters</code>・<code>RBIB</code> 等）を都度自由入力する <code>fixing</code> よりも、<strong>ISDA 1998 FX Definitions Annex A / EMTA テンプレートの <code>settlementRateOption</code> コードを使う <code>rateSourceFixing</code> を標準採用する設計</strong>が実務上安定します。
+        </p>
+        <ul>
+          <li><strong>表記揺れ・画面名称変更の回避</strong>: 情報ベンダーのブランド変更やページ表記の揺れによる照合不一致を防ぎ、<code>BRL09</code>（BRL PTAX）・<code>INR01</code>（INR RBIB / FBIL）・<code>KRW02</code>（KRW KFTC18）・<code>TWD03</code>（TWD TAIFX1）・<code>CNY01</code>（CNY SAEC）のような定型コード 1 つで法的定義と同期できます。</li>
+          <li><strong><code>disruption</code> とのコード体系統一</strong>: <code>fallbackReferencePrice</code> や <code>priceMateriality</code> の <code>PrioritizedRateSource.model</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:1643</span>）は <code>SettlementRateOption</code> 型を直接要求します。約定側も <code>rateSourceFixing/settlementRateSource/settlementRateOption</code> に揃えることで、通貨ペアマスタから Fixing 条件と Disruption 条項を一元生成できます。</li>
+          <li><strong>非定型ソースの扱い</strong>: EMTA 標準コードが存在しない独自ベンチマークのみ、同じ <code>settlementRateSource</code> 内の <code>nonstandardSettlementRate</code>（<code>FxInformationSource</code>、<span class="xsd-ref">fpml-shared-5-12.xsd:1827</span>）へ切り替える構成にすると、XSD 構造を <code>rateSourceFixing</code> 1 系統に統一できます。</li>
+        </ul>
+      </div>
+
+      <div class="callout callout-practice">
+        <div class="callout-title">実務論点 2: Valuation Date と Settlement Date の営業日カレンダー分離</div>
+        <p>
+          NDF 運用で誤りが生じやすいのが、<strong>Valuation Date（Fixing Date）と Settlement Date（Value Date）の営業日カレンダーの混同</strong>です。通常、Valuation Date は参照通貨の公表地カレンダー（例：BRL なら <code>BRSP</code>、INR なら <code>INMU</code>、KRW なら <code>KRSE</code>）に従い、Settlement Date は決済通貨の決済地カレンダー（例：<code>USNY</code>、通貨別の EMTA テンプレート規約によってはローカル＋<code>USNY</code> の複合）に従います。
+        </p>
+        <ul>
+          <li><strong>典型的なズレ</strong>: 米国祝日（<code>USNY</code> 休場）であってもソウル（<code>KRSE</code>）が営業日であれば KRW の Fixing は予定通り実施され、決済日のみ翌米国営業日に送られます。逆に、公表地で突発的休日（Unscheduled Holiday）が発生した場合は、<code>valuationPostponement</code> に基づき Fixing Date が後ろ倒しされ、連動して Settlement Date も再計算されます。</li>
+          <li><strong>FpML 構造での保持方法</strong>: <code>fixing</code> 方式では <code>fixingDate</code> が単純な <code>xsd:date</code> のためカレンダー情報を保持できません。<code>rateSourceFixing</code> 方式であれば <code>fixingDate</code>（<code>AdjustableDate</code>）に参照通貨側カレンダー、省略可能な <code>nonDeliverableSettlement/settlementDate</code>（<code>AdjustableDate</code>）に決済通貨側カレンダーを分離して保持できます。なお、<code>settlementDate</code> を併記する場合は外側の <code>fxSingleLeg/valueDate</code>（確定済み <code>xsd:date</code>）と矛盾しないようアプリ層で整合チェックを行います。</li>
+        </ul>
+      </div>
+
+      <div class="callout callout-note">
+        <div class="callout-title">ライフサイクルの接続：約定時点（L05）から Fixing 確定・Disruption 発生（L12）へ</div>
+        <p>
+          本レッスンで扱った <code>nonDeliverableSettlement</code> と <code>disruption</code> は、<strong>新規約定（Initiation）時点で合意する「未確定 NDF の契約条件（ルール定義）」</strong>です。期中に Fixing Date を迎えてスポットレートが確定し差額キャッシュフローが確定するイベント（<code>observation</code> / <code>reset</code>）および Disruption 発生時の延長処理は、Module 4 の <strong>L12（NDF の Fixing・Observation / Reset と Disruption 対応）</strong> で詳細に扱います。
+        </p>
+      </div>
+    </section>
+
+    <section class="quiz-section" aria-label="理解度確認演習">
+      <h2>5. インタラクティブ演習（全 5 問）</h2>
+      <p>L04 の振り返り 1 問に加え、L05 の <code>nonDeliverableSettlement</code>・<code>fixing</code> vs <code>rateSourceFixing</code>・<code>FxDisruption</code>・業務ルール境界を確認します。</p>
+
+      <div class="quiz-toolbar">
+        <span id="quiz-score-text" class="quiz-score">進捗: 0 / 5 問回答済み（正解: 0 / 5）</span>
+        <button type="button" id="quiz-reset-all" class="btn btn-secondary">すべての演習をリセット</button>
+      </div>
+
+      <!-- Q1: Spaced Retrieval from L04 (Correct: C) -->
+      <article class="quiz-card" data-quiz-id="l05-q1" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q1</span>
+          <span class="quiz-type-tag">L04 復習（fxSingleLeg・ExchangeRate・Flexible Forward）</span>
+        </div>
+        <p class="quiz-prompt">
+          L04 で学んだ <code>fxSingleLeg</code>・<code>ExchangeRate</code>・<code>fxFlexibleForward</code> の構造に関する記述として、FpML 5.12 の XSD 定義に照らして正しいものはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>ExchangeRate</code>（<code>fpml-fx-5-12.xsd:123</code>）では <code>forwardPoints</code> が <code>spotRate</code> の入れ子シーケンス内にあるため、<code>spotRate</code> を省略して <code>forwardPoints</code> のみ記述すると XSD 違反になります。">
+            <span class="quiz-option-label">A</span>
+            <span><code>exchangeRate</code> では <code>spotRate</code> を省略したまま <code>rate</code> と <code>forwardPoints</code> だけを記述しても XSD 検証を通過する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>FxCoreDetails.model</code>（<code>fpml-fx-5-12.xsd:1555</code>）では <code>valueDate</code> と <code>currency1ValueDate</code> / <code>currency2ValueDate</code> の組が <code>xsd:choice</code> のため、併用すると XSD 違反になります。">
+            <span class="quiz-option-label">B</span>
+            <span>Split Value Date 取引では、<code>valueDate</code> に代表日を記載したうえで <code>currency1ValueDate</code> と <code>currency2ValueDate</code> を併記する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>FxFlexibleForward</code>（<code>fpml-fx-5-12.xsd:587</code>）では、実行ウィンドウを表す <code>executionPeriodDates</code> に <code>id</code> 属性（<code>fpml-fx-5-12.xsd:672</code>）が必須であり、<code>settlementDateOffset/dateRelativeTo</code> から参照できます。">
+            <span class="quiz-option-label">C</span>
+            <span><code>fxFlexibleForward</code> の <code>executionPeriodDates</code> には <code>id</code> 属性が必須であり、<code>settlementDateOffset</code> からの相対参照先となる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>DealtCurrencyEnum</code>（<code>fpml-enum-5-12.xsd:719</code>）の列挙値は ISO 通貨コードではなく <code>ExchangedCurrency1</code> または <code>ExchangedCurrency2</code> です。">
+            <span class="quiz-option-label">D</span>
+            <span><code>fxSingleLeg</code> の <code>dealtCurrency</code> には約定基準通貨の ISO 3 文字コード（例：<code>USD</code> や <code>EUR</code>）を直接記述する。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q2: Mapping Judgment - rateSourceFixing & calendar separation (Correct: B) -->
+      <article class="quiz-card" data-quiz-id="l05-q2" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q2</span>
+          <span class="quiz-type-tag">マッピング判断（EMTA コード化と営業日カレンダー分離）</span>
+        </div>
+        <p class="quiz-prompt">
+          USD/KRW の 3M NDF を新規ブックする。EMTA 標準コード <code>KRW02</code>（KRW KFTC18）を指定し、Valuation Date の営業日調整にソウル（<code>KRSE</code>）カレンダーを保持しつつ、<code>disruption</code> 内の代替レートソースともコード体系を統一したい。最も適切な設計はどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>fixing</code>（<code>FxFixing</code>）では <code>fixingDate</code> が単純な <code>xsd:date</code> のため営業日調整規約・カレンダーを保持できず、<code>rateSource</code> も EMTA の <code>SettlementRateOption</code> コード用ではありません。">
+            <span class="quiz-option-label">A</span>
+            <span><code>nonDeliverableSettlement/fixing</code> を用い、<code>primaryRateSource/rateSource</code> に <code>KRW02</code>、<code>fixingDate</code> にカレンダーを記述する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>rateSourceFixing</code>（<code>FxRateSourceFixing</code>、<span class=&quot;xsd-ref&quot;>fpml-shared-5-12.xsd:1879</span>）を用いれば、<code>settlementRateOption</code> に <code>KRW02</code> を記述でき、必須の <code>fixingDate</code>（<code>AdjustableDate</code>）に <code>KRSE</code> カレンダーを保持できます。">
+            <span class="quiz-option-label">B</span>
+            <span><code>nonDeliverableSettlement/rateSourceFixing</code> を用い、<code>settlementRateOption</code> に <code>KRW02</code>、<code>fixingDate</code> に <code>KRSE</code> を記述する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>fixing</code> と <code>rateSourceFixing</code> は <code>FxCashSettlement</code> 内で <code>xsd:choice</code> の排他関係にあるため、両方同時に記述すると XSD 検証エラーになります。">
+            <span class="quiz-option-label">C</span>
+            <span><code>nonDeliverableSettlement</code> 内に <code>fixing</code> と <code>rateSourceFixing</code> を並記し、日付調整側とレートコード側を分担して記述する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>fxSingleLeg/valueDate</code> は単純な <code>xsd:date</code> であり <code>dateAdjustments</code> を持てません。また <code>disruption</code> は市場混乱時条項であり通常時の Fixing Date 定義には使いません。">
+            <span class="quiz-option-label">D</span>
+            <span><code>nonDeliverableSettlement</code> を省略し、<code>fxSingleLeg/valueDate</code> にカレンダー調整を付けたうえで <code>disruption</code> に <code>KRW02</code> を記述する。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q3: XML Defect Review - XSD structural violation (Correct: A) -->
+      <article class="quiz-card" data-quiz-id="l05-q3" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q3</span>
+          <span class="quiz-type-tag">XML レビュー（XSD 構造違反）</span>
+        </div>
+        <p class="quiz-prompt">
+          以下の NDF 抜粋スニペットを <code>requestConfirmation</code> 内に配置して <code>fpml-main-5-12.xsd</code> で検証したところ、XSD 検証エラーとなった。直接の XSD 違反原因として正しい指摘はどれか。
+        </p>
+        <div class="code-block">
+          <div class="code-header">
+            <span>レビュー対象 XML（nonDeliverableSettlement ＋ disruption 抜粋）</span>
+            <span class="code-status-err">XSD Invalid</span>
+          </div>
+<pre><code><span class="xml-tag">&lt;nonDeliverableSettlement&gt;</span>
+  <span class="xml-tag">&lt;settlementCurrency&gt;</span>USD<span class="xml-tag">&lt;/settlementCurrency&gt;</span>
+  <span class="xml-tag">&lt;referenceCurrency&gt;</span>BRL<span class="xml-tag">&lt;/referenceCurrency&gt;</span>
+  <span class="xml-tag">&lt;rateSourceFixing&gt;</span>
+    <span class="xml-tag">&lt;settlementRateSource&gt;</span>
+      <span class="xml-tag">&lt;settlementRateOption&gt;</span>BRL09<span class="xml-tag">&lt;/settlementRateOption&gt;</span>
+    <span class="xml-tag">&lt;/settlementRateSource&gt;</span>
+    <span class="xml-tag">&lt;fixingDate&gt;</span>2027-06-24<span class="xml-tag">&lt;/fixingDate&gt;</span>
+  <span class="xml-tag">&lt;/rateSourceFixing&gt;</span>
+<span class="xml-tag">&lt;/nonDeliverableSettlement&gt;</span>
+<span class="xml-tag">&lt;disruption&gt;</span>
+  <span class="xml-tag">&lt;baseCurrency&gt;</span>USD<span class="xml-tag">&lt;/baseCurrency&gt;</span>
+  <span class="xml-tag">&lt;referenceCurrency&gt;</span>BRL<span class="xml-tag">&lt;/referenceCurrency&gt;</span>
+  <span class="xml-tag">&lt;provisions&gt;</span>
+    <span class="xml-tag">&lt;events&gt;</span><span class="xml-tag">&lt;priceSourceDisruption</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;/events&gt;</span>
+    <span class="xml-tag">&lt;fallbacks&gt;</span>
+      <span class="xml-tag">&lt;valuationPostponement&gt;</span><span class="xml-tag">&lt;maximumNumberOfDays&gt;</span>14<span class="xml-tag">&lt;/maximumNumberOfDays&gt;</span><span class="xml-tag">&lt;/valuationPostponement&gt;</span>
+      <span class="xml-tag">&lt;calculationAgentDetermination</span> <span class="xml-tag">/&gt;</span>
+    <span class="xml-tag">&lt;/fallbacks&gt;</span>
+    <span class="xml-tag">&lt;applicableTerms&gt;</span>EMTA<span class="xml-tag">&lt;/applicableTerms&gt;</span>
+  <span class="xml-tag">&lt;/provisions&gt;</span>
+<span class="xml-tag">&lt;/disruption&gt;</span></code></pre>
+        </div>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>FxRateSourceFixing</code>（<code>fpml-shared-5-12.xsd:1879</code>）の <code>fixingDate</code> は単純な <code>xsd:date</code> ではなく <code>AdjustableDate</code> 型のため、<code>unadjustedDate</code> と <code>dateAdjustments</code> を子要素として記述しないと XSD 違反になります。">
+            <span class="quiz-option-label">A</span>
+            <span><code>rateSourceFixing/fixingDate</code> は <code>AdjustableDate</code> 型であるにもかかわらず、日付文字列を直接記述している。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>nonDeliverableSettlement/referenceCurrency</code> は <code>FxCashSettlement</code>（<code>fpml-shared-5-12.xsd:1773</code>）の省略可能要素であり、<code>settlementCurrency</code> の直後に記述するのは正当です。">
+            <span class="quiz-option-label">B</span>
+            <span><code>nonDeliverableSettlement</code> 内に <code>referenceCurrency</code> を記述しており、<code>disruption</code> 側と要素が重複している。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>FxDisruptionEvents</code> の <code>fxDisruptionEvent</code> は <code>1..&infin;</code> のため、<code>priceSourceDisruption</code> の 1 要素のみでも XSD 準拠です。">
+            <span class="quiz-option-label">C</span>
+            <span><code>disruption/provisions/events</code> 内に <code>priceSourceDisruption</code> しかなく、<code>priceMateriality</code> が欠落している。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>valuationPostponement</code> の型 <code>Postponement</code>（<code>fpml-fx-5-12.xsd:1338</code>）は <code>maximumNumberOfDays</code>（<code>xsd:positiveInteger</code>）を省略可能子要素として持ちます。">
+            <span class="quiz-option-label">D</span>
+            <span><code>valuationPostponement</code> は空要素として定義されており、子要素 <code>maximumNumberOfDays</code> を配置できない。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q4: XSD vs Business Rule Boundary - fx-21 (Correct: D) -->
+      <article class="quiz-card" data-quiz-id="l05-q4" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q4</span>
+          <span class="quiz-type-tag">仕様レビュー（XSD 検証 vs 業務ルール <code>fx-21</code>）</span>
+        </div>
+        <p class="quiz-prompt">
+          USD/INR NDF の <code>requestConfirmation</code> において、<code>nonDeliverableSettlement</code> を記述する一方、<code>exchangeRate</code> には <code>quotedCurrencyPair</code> と <code>rate</code>（85.50）のみを記載し <code>spotRate</code>・<code>forwardPoints</code> を省略した。この XML に対する検証結果の判断として正しいものはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>ExchangeRate</code> では <code>spotRate</code> と <code>forwardPoints</code> を含む入れ子シーケンス全体が <code>minOccurs=&quot;0&quot;</code> であり、<code>nonDeliverableSettlement</code> の有無を条件とする制約は XSD 1.0 には存在しません。">
+            <span class="quiz-option-label">A</span>
+            <span><code>nonDeliverableSettlement</code> がある場合は <code>forwardPoints</code> が XSD 上必須となるため、XSD 検証でエラーになる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>spotRate</code> と <code>forwardPoints</code> の両方を省略した場合、XSD 検証は通過しますが、FpML 業務ルール <code>fx-21</code>（<code>invalid-fx-21-01.xml</code>）には適合しません。">
+            <span class="quiz-option-label">B</span>
+            <span>All-in <code>rate</code> のみで経済条件が確定するため、XSD 検証だけでなく FpML 公式業務ルール（<code>fx-21</code>）もすべて満たす。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>forwardPoints</code> を単独で追記すると <code>ExchangeRate</code> の入れ子シーケンス違反で XSD エラーになります。<code>fx-21</code> を満たすには <code>spotRate</code> と <code>forwardPoints</code> の双方が必要です。">
+            <span class="quiz-option-label">C</span>
+            <span>XSD 検証は通過するが、<code>fx-21</code> を満たすために <code>spotRate</code> は省略したまま <code>forwardPoints</code> だけを追記すればよい。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>invalid-fx-21-01.xml</code> が示す通り、XSD 検証単体は通過しますが、FpML 業務ルール <code>fx-21</code> は <code>nonDeliverableSettlement</code> 存在時に <code>exchangeRate/forwardPoints</code>（および先行する <code>spotRate</code>）を要求します。対外照合・社内ルールでの扱いを明示設計する必要があります。">
+            <span class="quiz-option-label">D</span>
+            <span>XSD 検証単体は通過するが、FpML 業務ルール <code>fx-21</code> には反するため、照合基盤や社内バリデーションの方針確認が必要である。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q5: XML Builder Exercise -->
+      <article class="quiz-card" data-quiz-id="l05-q5" data-quiz-type="builder"
+        data-explanation-correct="5 つのスロットすべてが <code>FxCashSettlement</code>（<code>fpml-shared-5-12.xsd:1763</code>）と <code>FxDisruption</code>（<code>fpml-fx-5-12.xsd:428</code>）の定義に適合しています。<code>rateSourceFixing</code> での <code>settlementRateOption</code> と <code>AdjustableDate</code>、および <code>disruption</code> の <code>events</code>・<code>fallbacks</code> Waterfall 構成が設計上の要点です。"
+        data-explanation-incorrect="<code>rateSourceFixing</code> 内のレートソース要素名と <code>AdjustableDate</code> の子要素名、および <code>disruption/provisions</code> 内の Event / Fallback 要素名とテンプレート規約要素を第 2〜3 節の図と照合して確認してください。">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q5</span>
+          <span class="quiz-type-tag">XML 組み立て演習</span>
+        </div>
+        <p class="quiz-prompt">
+          USD/KRW NDF（EMTA 規約、参照コード <code>KRW02</code>、Fixing Date はソウル営業日基準 <code>PRECEDING</code>、Disruption 時は Price Source Disruption 発生で最大 14 日の Valuation Postponement の後に Calculation Agent Determination）の XML 抜粋を完成させてください。
+        </p>
+
+        <div class="builder-xml">
+          &lt;nonDeliverableSettlement&gt;<br>
+          &nbsp;&nbsp;&lt;settlementCurrency&gt;USD&lt;/settlementCurrency&gt;<br>
+          &nbsp;&nbsp;&lt;rateSourceFixing&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;settlementRateSource&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="settlementRateOption" data-slot-label="空欄1 (EMTA 標準コード要素)" aria-label="空欄1 EMTA 標準コード要素"><option value="">-- 選択 --</option><option value="rateSource">rateSource</option><option value="settlementRateOption">settlementRateOption</option><option value="primaryRateSource">primaryRateSource</option></select>&gt;KRW02&lt;/...&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;/settlementRateSource&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;fixingDate&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="unadjustedDate" data-slot-label="空欄2 (AdjustableDate の日付要素)" aria-label="空欄2 AdjustableDate の日付要素"><option value="">-- 選択 --</option><option value="unadjustedDate">unadjustedDate</option><option value="valueDate">valueDate</option><option value="adjustedDate">adjustedDate</option></select>&gt;2027-03-25&lt;/...&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dateAdjustments&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;businessDayConvention&gt;PRECEDING&lt;/businessDayConvention&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;businessCenters&gt;&lt;businessCenter&gt;KRSE&lt;/businessCenter&gt;&lt;/businessCenters&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/dateAdjustments&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;/fixingDate&gt;<br>
+          &nbsp;&nbsp;&lt;/rateSourceFixing&gt;<br>
+          &lt;/nonDeliverableSettlement&gt;<br>
+          &lt;disruption&gt;<br>
+          &nbsp;&nbsp;&lt;baseCurrency&gt;USD&lt;/baseCurrency&gt;<br>
+          &nbsp;&nbsp;&lt;referenceCurrency&gt;KRW&lt;/referenceCurrency&gt;<br>
+          &nbsp;&nbsp;&lt;provisions&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;events&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="priceSourceDisruption" data-slot-label="空欄3 (レート取得不能イベント要素)" aria-label="空欄3 レート取得不能イベント要素"><option value="">-- 選択 --</option><option value="priceMateriality">priceMateriality</option><option value="priceSourceDisruption">priceSourceDisruption</option><option value="exchangeRestrictions">exchangeRestrictions</option></select> /&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;/events&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;fallbacks&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="valuationPostponement" data-slot-label="空欄4 (Valuation Date 延期フォールバック)" aria-label="空欄4 Valuation Date 延期フォールバック"><option value="">-- 選択 --</option><option value="settlementPostponement">settlementPostponement</option><option value="valuationPostponement">valuationPostponement</option><option value="fallbackReferencePrice">fallbackReferencePrice</option></select>&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;maximumNumberOfDays&gt;14&lt;/maximumNumberOfDays&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/...&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;calculationAgentDetermination /&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;/fallbacks&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="applicableTerms" data-slot-label="空欄5 (準拠テンプレート規約要素)" aria-label="空欄5 準拠テンプレート規約要素"><option value="">-- 選択 --</option><option value="applicableTerms">applicableTerms</option><option value="templateTerms">templateTerms</option><option value="masterAgreementType">masterAgreementType</option></select>&gt;EMTA&lt;/...&gt;<br>
+          &nbsp;&nbsp;&lt;/provisions&gt;<br>
+          &lt;/disruption&gt;
+        </div>
+
+        <div class="builder-actions">
+          <button type="button" class="btn btn-primary builder-check">解答を判定する</button>
+          <button type="button" class="btn btn-secondary builder-reset">やり直す</button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+    </section>
+
+    <section class="source-box" aria-label="推奨一次ソース">
+      <h2>推奨一次ソース（確認先）</h2>
+      <ul>
+        <li><strong>ワークスペース XSD（一次根拠）</strong>:
+          <code>confirmation-5-12_xml/confirmation/fpml-fx-5-12.xsd</code>（<code>FxDisruption</code> :428、<code>FxDisruptionEvent</code> :450、<code>FxDisruptionEvents</code> :455、<code>FxDisruptionFallback</code> :463、<code>FxDisruptionFallbacks</code> :468、<code>FxDisruptionProvisions</code> :476、<code>FxFallbackReferencePrice</code> :529、<code>FxSingleLeg</code> :1037、<code>FxTemplateTerms</code> :1187、<code>NonDeliverableSubstitute</code> :1322、<code>Postponement</code> :1338、<code>PriceMateriality</code> :1371、<code>fxDisruptionEvent</code> / <code>fxDisruptionFallback</code> 置換グループ要素群 :1495〜1550、<code>FxCoreDetails.model</code> :1555、<code>nonDeliverableSettlement</code> :1600、<code>disruption</code> :1605、<code>PrioritizedRateSource.model</code> :1643）、および
+          <code>fpml-shared-5-12.xsd</code>（<code>Percentage</code> :103、<code>FxCashSettlement</code> :1763、<code>FxInformationSource</code> :1827、<code>FxFixing</code> :1840、<code>FxRateSourceFixing</code> :1879、<code>FxSettlementRateSource</code> :1892、<code>FxSpotRateSource</code> :1906、<code>InformationProvider</code> :2052、<code>InformationSource</code> :2059、<code>RateSourcePage</code> :3371、<code>SettlementRateOption</code> :3866）。</li>
+        <li><strong>ワークスペース公式サンプル XML</strong>:
+          <code>confirmation-5-12_xml/confirmation/products/fx-derivatives/fx-ex07-non-deliverable-forward.xml</code>（<code>fixing</code> 方式の USD/INR NDF）、
+          <code>fx-ex28-non-deliverable-w-disruption.xml</code>（EMTA <code>rateSourceFixing</code> ＋ <code>disruption</code> 付きの BRL/USD NDF）。</li>
+        <li><strong>違反ルール参照用テストケース（正当例としては引用不可）</strong>:
+          <code>validation/invalid-testcases/invalid-fx-21-01.xml</code>（<code>fx-21</code>：<code>fxSingleLeg</code> で <code>nonDeliverableSettlement</code> 存在時の <code>forwardPoints</code> 要件）、
+          <code>validation/invalid-testcases/invalid-fx-51-01.xml</code>（<code>fx-51</code>：<code>fxSwap</code> における同等要件）。</li>
+        <li><strong>関連リファレンス</strong>:
+          <a href="../reference/glossary.html">用語・XSD グロッサリ（L05 更新済み）</a> /
+          <a href="../reference/fx-xml-patterns.html">FX 最小有効 XML テンプレート集（P09〜P10 追記済み）</a> /
+          <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a></li>
+      </ul>
+    </section>
+
+    <section class="followup-box" aria-label="質問の案内">
+      <h2>疑問点があればエージェントに質問してください</h2>
+      <p>
+        「EUR/KRW を USD 決済するクロス NDF で <code>rateSourceFixing</code> と <code>disruption</code> を複数本どう組み合わせるか」「<code>PriceMateriality/percentage</code> の base 100 と小数表現の差異をゲートウェイ変換でどう吸収すべきか」「NDF の Fixing 確定前と確定後で社内 Booking のステータスや XML 表現がどう遷移するか」など、気になる点があればそのままチャットで質問してください。次は L06（FX Swap と複数識別子管理）へ進みます。
+      </p>
+    </section>
+
+    <footer class="lesson-footer">
+      <div class="lesson-pager">
+        <a href="0004-fx-spot-forward-split-and-flexible-forward.html">&larr; 前へ: L04 FX Spot / Forward と Split・Flexible Forward</a>
+        <a href="0006-fx-swap-and-multiple-identifiers.html">次へ: L06 FX Swap と複数識別子管理 &rarr;</a>
+      </div>
+      <div class="site-disclaimer">
+        <p><strong>免責事項 (Disclaimer)</strong>: 本ドキュメントは個人の学習・研究目的でAIエージェント（Google Gemini）を用いて生成された私的な資料であり、「現状有姿（AS IS）」で提供されます。作成者は記載内容の正確性・完全性・最新性を保証せず、金融取引・法務・投資等の専門的助言を提供するものではありません。本情報の利用により生じたいかなる損害についても、作成者は一切の責任を負いません。</p>
+      </div>
+    </footer>
+  </main>
+
+  <script src="../assets/quiz.js"></script>
+</body>
+</html>
