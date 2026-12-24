@@ -12,7 +12,7 @@
       <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
       <div class="site-nav-links">
         <a href="../lessons/index.html">レッスン一覧</a>
-        <a href="../lessons/0006-fx-swap-and-multiple-identifiers.html">最新: L06</a>
+        <a href="../lessons/0007-fx-option-and-strategy-package.html">最新: L07</a>
         <a href="glossary.html" class="active">用語・XSD グロッサリ</a>
         <a href="lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
         <a href="fx-xml-patterns.html">FX XML テンプレート集</a>
@@ -24,7 +24,7 @@
     <header class="lesson-header">
       <div class="lesson-meta">
         <span class="badge badge-ref">Reference 01</span>
-        <span class="badge badge-time">最終更新: L06 時点</span>
+        <span class="badge badge-time">最終更新: L07 時点</span>
       </div>
       <h1>FX / ISDA 業務語 &harr; FpML 5.12 要素・型グロッサリ</h1>
       <p class="lesson-subtitle">レッスンの進行に合わせて追記される、業務概念と FpML 5.12 Confirmation View XSD 定義の対照クイックリファレンス</p>
@@ -162,7 +162,7 @@
             <td>取引骨格</td>
             <td><code>tradeHeader</code> (<code>TradeHeader</code>)</td>
             <td><code>fpml-doc-5-12.xsd:1578</code></td>
-            <td>商品非依存の取引メタデータ。<code>TradeIdentifiers.model</code>（必須）→ <code>partyTradeInformation</code>（任意・複数）→ <code>tradeDate</code>（必須）→ <code>clearedDate</code>（任意）の順で構成。</td>
+            <td>商品非依存の取引メタデータ。<code>TradeIdentifiers.model</code>（必須）、<code>partyTradeInformation</code>（任意・複数）、<code>tradeDate</code>（必須）、<code>clearedDate</code>（任意）の順で構成。</td>
             <td><a href="../lessons/0002-parties-accounts-identifiers-and-booking.html">L02</a></td>
           </tr>
           <tr>
@@ -267,7 +267,7 @@
             <td>決済情報 (SSI)</td>
             <td><code>SettlementInstruction</code> / <code>RoutingIdentification.model</code></td>
             <td><code>fpml-shared-5-12.xsd:3797</code><br><code>:4764</code></td>
-            <td><code>settlementMethod</code> &rarr; <code>correspondentInformation</code> &rarr; <code>intermediaryInformation</code>（<code>intermediarySequenceNumber</code> 必須）&rarr; <code>beneficiaryBank</code> &rarr; <code>beneficiary</code>（必須）&rarr; <code>splitSettlement</code> の順で送金経路を記述。銀行指定は <code>routingIds</code> / <code>routingExplicitDetails</code> / <code>routingIdsAndExplicitDetails</code> の 3 択。</td>
+            <td><code>settlementMethod</code>、<code>correspondentInformation</code>、<code>intermediaryInformation</code>（<code>intermediarySequenceNumber</code> 必須）、<code>beneficiaryBank</code>、<code>beneficiary</code>（必須）、<code>splitSettlement</code> の順で送金経路を記述。銀行指定は <code>routingIds</code> / <code>routingExplicitDetails</code> / <code>routingIdsAndExplicitDetails</code> の 3 択。</td>
             <td><a href="../lessons/0003-references-dates-and-settlement.html">L03</a></td>
           </tr>
           <tr>
@@ -372,7 +372,7 @@
             <td>FX 商品</td>
             <td><code>fxSwap</code><br>(<code>FxSwap</code> / <code>nearLeg</code> / <code>farLeg</code>)</td>
             <td><code>fpml-fx-5-12.xsd:1475</code><br><code>:1149</code></td>
-            <td>Spot/Forward スワップ・Forward/Forward スワップ・Non-Deliverable Swap（NDS）を表現する商品要素。<code>Product</code> 継承で、<code>Product.model</code> の後に必須の <code>nearLeg</code> &rarr; <code>farLeg</code> をこの順で配置する。</td>
+            <td>Spot/Forward スワップ・Forward/Forward スワップ・Non-Deliverable Swap（NDS）を表現する商品要素。<code>Product</code> 継承で、<code>Product.model</code> の後に必須の <code>nearLeg</code>、<code>farLeg</code> をこの順で配置する。</td>
             <td><a href="../lessons/0006-fx-swap-and-multiple-identifiers.html">L06</a></td>
           </tr>
           <tr>
@@ -403,13 +403,62 @@
             <td>XSD 検証単体は通過するため Schematron / アプリ層での検査が必要なクロス要素ルール。<code>nearLeg &lt; farLeg</code> 日付順（<code>fx-26</code>）、<code>nearLeg &gt; tradeDate</code>（<code>fx-40</code>、O/N 当日決済の実務差に留意）、通貨重複禁止（<code>fx-49</code>）、Split 同日禁止（<code>fx-50</code>）、NDS の <code>forwardPoints</code> 要件（<code>fx-51</code>）。</td>
             <td><a href="../lessons/0006-fx-swap-and-multiple-identifiers.html">L06</a></td>
           </tr>
+          <tr>
+            <td>FX 商品</td>
+            <td><code>fxOption</code><br>(<code>FxOption</code> / <code>putCurrencyAmount</code> / <code>callCurrencyAmount</code> / <code>FxStrikePrice</code>)</td>
+            <td><code>fpml-fx-5-12.xsd:1465</code><br><code>:761, :1132</code></td>
+            <td>Vanilla・NDO・Barrier・Asian FX オプションを表現する商品要素。<code>Option</code>（<code>BuyerSeller.model</code>）継承。Buyer 視点で売る権利の通貨金額（<code>putCurrencyAmount</code>）と買う権利の通貨金額（<code>callCurrencyAmount</code>）を必須とし、<code>strike/strikeQuoteBasis</code>（<code>PutCurrencyPerCallCurrency</code> / <code>CallCurrencyPerPutCurrency</code>）でレート基準を明示する。NDO の現金決済要素名は <code>cashSettlement</code>（型は NDF と同じ <code>FxCashSettlement</code>）。</td>
+            <td><a href="../lessons/0007-fx-option-and-strategy-package.html">L07</a></td>
+          </tr>
+          <tr>
+            <td>行使・プレミアム</td>
+            <td><code>FxEuropeanExercise</code> / <code>FxAmericanExercise</code> / <code>CutName</code> / <code>FxOptionPremium</code></td>
+            <td><code>fpml-fx-5-12.xsd:498, 151</code><br><code>:46, :884, :1354</code></td>
+            <td>European は <code>expiryDate</code>・<code>valueDate</code>、American は <code>commencementDate</code>・<code>expiryDate</code>・<code>latestValueDate</code>（＋省略可の <code>multipleExercise</code>）を持つ。<code>cutName</code> は <code>expiryTime</code> の補足であり単独使用不可。<code>premium</code>（<code>FxOption</code> では 0..1）は <code>paymentDate</code>、<code>paymentAmount</code> の順で、省略可の <code>quote</code>（<code>PremiumQuote</code>）を持つ。</td>
+            <td><a href="../lessons/0007-fx-option-and-strategy-package.html">L07</a></td>
+          </tr>
+          <tr>
+            <td>バリア条件</td>
+            <td><code>features</code><br>(<code>FxOptionFeatures</code> / <code>FxBarrierFeature</code>)</td>
+            <td><code>fpml-fx-5-12.xsd:851</code><br><code>:254</code></td>
+            <td><code>fxOption</code> 内のバリア・Asian 付加コンテナ。<code>barrier</code>（1..&infin;、Double Barrier は 2 要素並記）は <code>barrierType</code>（<code>Knockin</code> / <code>Knockout</code>）・<code>direction</code>（<code>Up</code> / <code>Down</code>）・<code>quotedCurrencyPair</code>・<code>triggerRate</code>・<code>informationSource</code>・連続観測期間または離散 <code>observationPoint</code> を持つ。リベートは <code>fxDigitalOption</code> と組み合わせて <code>strategy</code> 等で表現する。</td>
+            <td><a href="../lessons/0007-fx-option-and-strategy-package.html">L07</a></td>
+          </tr>
+          <tr>
+            <td>FX 商品</td>
+            <td><code>fxDigitalOption</code><br>(<code>FxDigitalOption</code> / <code>FxTrigger</code> / <code>FxTouch</code> / <code>FxOptionPayout</code>)</td>
+            <td><code>fpml-fx-5-12.xsd:1450</code><br><code>:361, :1267, :1197, :863</code></td>
+            <td>固定ペイアウト型オプション（European Binary・One-Touch・No-Touch）。<code>xsd:choice</code> により「<code>europeanExercise</code>＋<code>trigger</code>」または「<code>americanExercise</code>＋<code>touch</code>」のペアを強制する。<code>payout</code>（<code>FxOptionPayout</code>）に <code>payoutStyle</code>（<code>Immediate</code> / <code>Deferred</code>）を指定し、<code>premium</code> は 0..&infin;。</td>
+            <td><a href="../lessons/0007-fx-option-and-strategy-package.html">L07</a></td>
+          </tr>
+          <tr>
+            <td>複合商品</td>
+            <td><code>strategy</code> / <code>strategyComponentIdentifier</code><br>(<code>Strategy</code> / <code>StrategyComponentIdentification</code>)</td>
+            <td><code>fpml-doc-5-12.xsd:1865</code><br><code>:1389, :1411</code></td>
+            <td>単一 <code>&lt;trade&gt;</code> 内に複数の <code>product</code>（Straddle の 2 <code>fxOption</code>、Option＋Spot Delta Hedge 等）を束ねる商品要素。先頭の <code>strategyComponentIdentifier</code> で <code>tradeIdentifierReference</code>（<code>tradeHeader</code> の USI/UTI）と <code>componentReference</code>（子商品の <code>@id</code>）を紐付け可能。</td>
+            <td><a href="../lessons/0007-fx-option-and-strategy-package.html">L07</a></td>
+          </tr>
+          <tr>
+            <td>複合取引・Booking 論点</td>
+            <td><code>tradePackage</code> / <code>packageHeader</code><br>(<code>TradePackage</code> / <code>PackageHeader</code>)</td>
+            <td><code>fpml-business-events-5-12.xsd:1163</code><br><code>:880, :1536</code></td>
+            <td><code>TradingEventsBase.model</code> の選択肢として複数の独立した <code>&lt;trade&gt;</code> を 1 パッケージに束ねる構造。各 <code>&lt;trade&gt;</code> が独立した <code>tradeHeader</code>・Book/Desk・USI/UTI・期中ライフサイクルを持てるため、Option Desk＋Spot Desk をまたぐ Delta Hedge 等の Booking に適する。</td>
+            <td><a href="../lessons/0007-fx-option-and-strategy-package.html">L07</a></td>
+          </tr>
+          <tr>
+            <td>FX 業務ルール</td>
+            <td><strong>FX Option 検証ルール群</strong><br>(<code>fx-8</code> / <code>fx-14</code> / <code>fx-22</code> / <code>fx-23</code> / <code>fx-36</code> / <code>fx-38</code> / <code>fx-45</code> / <code>fx-52</code> / <code>fx-53</code>)</td>
+            <td><code>invalid-fx-8/14/22/23</code><br><code>invalid-fx-36/38/45/52/53</code></td>
+            <td>XSD 検証単体は通過する FX オプションのクロス要素ルール。Buyer/Seller と Premium Payer/Receiver の一致（<code>fx-22</code> / <code>fx-45</code>）、Put/Call 同一通貨禁止（<code>fx-23</code>）、<code>expiryDate &gt; tradeDate</code>（<code>fx-36</code> / <code>fx-38</code> / <code>fx-52</code> / <code>fx-53</code>）、観測開始日 &lt; 終了日（<code>fx-14</code> / <code>fx-8</code>）。</td>
+            <td><a href="../lessons/0007-fx-option-and-strategy-package.html">L07</a></td>
+          </tr>
         </tbody>
       </table>
     </div>
 
     <footer class="lesson-footer">
       <div class="lesson-pager">
-        <a href="../lessons/0006-fx-swap-and-multiple-identifiers.html">&larr; L06 FX Swap と複数識別子管理 へ戻る</a>
+        <a href="../lessons/0007-fx-option-and-strategy-package.html">&larr; L07 FX Option・Strategy・Package へ戻る</a>
         <a href="fx-xml-patterns.html">FX XML テンプレート集を見る &rarr;</a>
       </div>
       <div class="site-disclaimer">

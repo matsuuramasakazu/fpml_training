@@ -36,7 +36,7 @@
       <h2>このレッスンの到達目標</h2>
       <ul>
         <li><code>fxSingleLeg</code>（<code>FxSingleLeg</code> / <code>FxCoreDetails.model</code>）の必須・省略可能（<code>minOccurs="0"</code>）要素の順序、<code>dealtCurrency</code>・<code>FxTenor.model</code> の役割、および XSD 上は同一要素である Spot と Forward を実務上どう識別するかを設計できる。</li>
-        <li><code>ExchangeRate</code> の構造（<code>quotedCurrencyPair</code> / <code>quoteBasis</code>、<code>spotRate</code> &rarr; <code>forwardPoints</code> &rarr; <code>pointValue</code> の入れ子制約、および <code>crossRate</code>）を理解し、クロスカレンシー取引の Side Rate 管理とレート整合性チェックを設計できる。</li>
+        <li><code>ExchangeRate</code> の構造（<code>quotedCurrencyPair</code> / <code>quoteBasis</code>、<code>spotRate</code>、<code>forwardPoints</code>、<code>pointValue</code> の入れ子制約、および <code>crossRate</code>）を理解し、クロスカレンシー取引の Side Rate 管理とレート整合性チェックを設計できる。</li>
         <li>Split Value Date（<code>currency1ValueDate</code> / <code>currency2ValueDate</code>）と Split Settlement（<code>splitSettlement</code>）の違いを整理し、Window Forward（<code>fxFlexibleForward</code>）のモデル構造と Booking 単位（親枠＋子実行取引）を設計できる。</li>
       </ul>
     </section>
@@ -287,7 +287,7 @@
       <div class="callout callout-business">
         <div class="callout-title">フロント Booking 実務メモ: <code>crossRate</code> を使ったリスク分解と整合性検証</div>
         <ul>
-          <li><strong><code>CrossRate</code> の構造の違い</strong>: <code>CrossRate</code> は <code>QuotedCurrencyPair</code> を継承しているため、<code>&lt;quotedCurrencyPair&gt;</code> ラッパーを置かず、<code>&lt;crossRate&gt;</code> 直下に <code>currency1</code> &rarr; <code>currency2</code> &rarr; <code>quoteBasis</code> &rarr; <code>rate</code> &rarr;（省略可 <code>spotRate</code> &rarr; 省略可 <code>forwardPoints</code>）の順で記述します。</li>
+          <li><strong><code>CrossRate</code> の構造の違い</strong>: <code>CrossRate</code> は <code>QuotedCurrencyPair</code> を継承しているため、<code>&lt;quotedCurrencyPair&gt;</code> ラッパーを置かず、<code>&lt;crossRate&gt;</code> 直下に <code>currency1</code>、<code>currency2</code>、<code>quoteBasis</code>、<code>rate</code>（さらに省略可の <code>spotRate</code>、<code>forwardPoints</code>）の順で記述します。</li>
           <li><strong>仲介通貨と通貨ペアの整合性（業務ルール <code>fx-54a</code>〜<code>fx-55</code>）</strong>: 違反テストケース <code>invalid-fx-54a-01.xml</code>・<code>54b-01.xml</code>・<code>55-01.xml</code> が示す通り、2 本の <code>crossRate</code> は共通の仲介通貨（通常 <code>USD</code>）を共有し、残る 2 通貨が親の <code>quotedCurrencyPair</code> と一致している必要があります。また各 <code>crossRate</code> に <code>forwardPoints</code> を載せる場合は、それぞれの <code>crossRate</code> 内でも <i>R</i> = <i>R</i><sub>spot</sub> + <i>P</i><sub>fwd</sub> を満たす必要があります（<code>invalid-fx-30-01.xml</code>）。</li>
           <li><strong>公式サンプル <code>fx-ex02</code> 参照時の補足</strong>: ワークスペース同梱の <code>fx-ex02-spot-cross-w-side-rates.xml</code> は FpML 初期版の構造サンプルであり、GBP/EUR レート計算の向きに歴史的な逆転が含まれています（2019 年版のテストケース <code>invalid-fx-54a</code> 系では <code>1.2495 / 1.113747407 = 1.121888134</code> へ修正されています）。本番設計では下記の例1のように、各レッグの <code>quoteBasis</code> に沿ったクロス乗除算と All-in レートが一致することを検証してください。</li>
         </ul>

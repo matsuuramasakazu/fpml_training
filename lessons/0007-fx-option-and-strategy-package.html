@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 07: FX Option（Vanilla / Barrier / Digital・Touch）と Strategy / Package / Delta Hedge | FpML 5.12 × FX Booking</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+  <nav class="site-nav" aria-label="サイトナビゲーション">
+    <div class="site-nav-inner">
+      <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
+      <div class="site-nav-links">
+        <a href="index.html">レッスン一覧</a>
+        <a href="0006-fx-swap-and-multiple-identifiers.html">L06</a>
+        <a href="0007-fx-option-and-strategy-package.html" class="active">L07 FX Option・Strategy・Package</a>
+        <a href="../reference/glossary.html">用語・XSD グロッサリ</a>
+        <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
+        <a href="../reference/fx-xml-patterns.html">FX XML テンプレート集</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page-container">
+    <header class="lesson-header">
+      <div class="lesson-meta">
+        <span class="badge badge-module">Module 2: コア FX プロダクトの新規約定（Initiation）表現</span>
+        <span class="badge badge-time">目安時間: 20〜25分</span>
+      </div>
+      <h1>Lesson 07: FX Option（Vanilla / Barrier / Digital・Touch）と Strategy / Package / Delta Hedge</h1>
+      <p class="lesson-subtitle"><code>fxOption</code>・<code>fxDigitalOption</code> のスキーマ構造と Put/Call 2通貨金額表記、<code>features</code> によるバリア表現、および複合取引を束ねる <code>strategy</code>（<code>strategyComponentIdentifier</code>）と <code>tradePackage</code> の Booking 設計判断を整理する</p>
+    </header>
+
+    <section class="objectives-box" aria-label="到達目標">
+      <h2>このレッスンの到達目標</h2>
+      <ul>
+        <li><code>fxOption</code>（<code>FxOption</code>）における 2 通貨金額表記（<code>putCurrencyAmount</code> / <code>callCurrencyAmount</code>）・<code>strikeQuoteBasis</code>・Exercise スタイル（European / American）・<code>premium</code>・NDO 用 <code>cashSettlement</code> の構造を XSD に基づいて設計できる。</li>
+        <li><code>features/barrier</code>（<code>FxOptionFeatures</code> / <code>FxBarrierFeature</code>）と、固定ペイアウト型オプション <code>fxDigitalOption</code>（<code>europeanExercise</code>＋<code>trigger</code> vs <code>americanExercise</code>＋<code>touch</code>）の使い分けおよび Rebate 表現を説明できる。</li>
+        <li>Straddle や Option＋Spot Delta Hedge 等の複合注文について、1 取引内に束ねる <code>strategy</code>（<code>strategyComponentIdentifier</code> による構成要素別識別子紐付け）と複数独立取引を束ねる <code>tradePackage</code> の設計トレードオフを判断できる。</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>1. <code>fxOption</code> の基本構造と 2 通貨金額表記（Vanilla / NDO）</h2>
+      <p>
+        Vanilla FX Option、Non-Deliverable Option（NDO）、Barrier Option、および Asian（Average Rate）Option は、いずれも商品要素 <strong><code>fxOption</code></strong>（<span class="xsd-ref">fpml-fx-5-12.xsd:1465</span>、<code>substitutionGroup="product"</code>）で表現します。型 <strong><code>FxOption</code></strong>（<span class="xsd-ref">fpml-fx-5-12.xsd:761</span>）は抽象基底型 <code>Option</code>（<span class="xsd-ref">fpml-option-shared-5-12.xsd:406</span>）を継承するため、<code>Product.model</code>（<code>productType</code> 等、すべて省略可）の直後に <code>BuyerSeller.model</code>（<code>buyerPartyReference</code>・<code>sellerPartyReference</code> 必須、各 <code>*AccountReference</code> 省略可）を配置し、続けて以下の <code>xsd:sequence</code> を厳密な順序で記述します。
+      </p>
+
+      <div class="diagram-box" role="img" aria-label="fxOption の要素順序と Put/Call 2 通貨金額・Strike の対応関係">
+        <svg viewBox="0 0 860 396" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:840px;margin:0 auto;">
+          <defs>
+            <marker id="arr-focus" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8" />
+            </marker>
+          </defs>
+          <rect x="10" y="10" width="840" height="376" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.3"/>
+          <text x="24" y="33" font-size="12.5" font-weight="700" font-family="monospace" fill="#0f172a">&lt;fxOption&gt; : FxOption (Option / Product 継承, fpml-fx-5-12.xsd:761)</text>
+
+          <!-- Top sequence row (1 element per line, consistent required/optional labels) -->
+          <rect x="24" y="48" width="192" height="96" rx="5" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+          <text x="33" y="66" font-size="10.2" font-weight="700" font-family="monospace" fill="#1e293b">1. 当事者・期間</text>
+          <text x="33" y="84" font-size="9.4" font-family="monospace" fill="#334155">buyerPartyReference [必須]</text>
+          <text x="33" y="100" font-size="9.4" font-family="monospace" fill="#334155">sellerPartyReference [必須]</text>
+          <text x="33" y="116" font-size="9.4" font-family="monospace" fill="#64748b">effectiveDate [省略可]</text>
+          <text x="33" y="132" font-size="9.4" font-family="monospace" fill="#64748b">tenorPeriod [省略可]</text>
+
+          <rect x="228" y="48" width="214" height="96" rx="5" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+          <text x="237" y="66" font-size="10.2" font-weight="700" font-family="monospace" fill="#1e293b">2. Exercise</text>
+          <text x="237" y="84" font-size="9.4" font-family="monospace" fill="#334155">europeanExercise [択一]</text>
+          <text x="237" y="100" font-size="9.4" font-family="monospace" fill="#334155">americanExercise [択一]</text>
+          <text x="237" y="116" font-size="9.4" font-family="monospace" fill="#64748b">exerciseProcedure [省略可]</text>
+
+          <rect x="454" y="48" width="198" height="96" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6"/>
+          <text x="464" y="66" font-size="10.2" font-weight="700" font-family="monospace" fill="#1e3a8a">3. 2通貨金額 &amp; Strike</text>
+          <text x="464" y="84" font-size="9.4" font-family="monospace" fill="#1e293b">putCurrencyAmount [必須]</text>
+          <text x="464" y="100" font-size="9.4" font-family="monospace" fill="#1e293b">callCurrencyAmount [必須]</text>
+          <text x="464" y="116" font-size="9.4" font-family="monospace" fill="#475569">soldAs [省略可]</text>
+          <text x="464" y="132" font-size="9.4" font-family="monospace" fill="#1e293b">strike [必須]</text>
+
+          <rect x="664" y="48" width="172" height="96" rx="5" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+          <text x="673" y="66" font-size="10.2" font-weight="700" font-family="monospace" fill="#1e293b">4. 付加・決済</text>
+          <text x="673" y="84" font-size="9.4" font-family="monospace" fill="#64748b">spotRate [省略可]</text>
+          <text x="673" y="100" font-size="9.4" font-family="monospace" fill="#64748b">features [省略可]</text>
+          <text x="673" y="116" font-size="9.4" font-family="monospace" fill="#64748b">premium [省略可]</text>
+          <text x="673" y="132" font-size="9.4" font-family="monospace" fill="#64748b">cashSettlement [省略可]</text>
+
+          <!-- Connector from Box 3 to detail box -->
+          <line x1="553" y1="144" x2="553" y2="174" stroke="#1d4ed8" stroke-width="1.5" stroke-dasharray="4 2" marker-end="url(#arr-focus)"/>
+          <text x="562" y="163" font-size="9.5" font-weight="700" fill="#1d4ed8">3. の具体例（下段に展開）</text>
+
+          <!-- Put/Call Direction Detail Box (belongs to Box 3) -->
+          <rect x="24" y="178" width="812" height="194" rx="6" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.3"/>
+          <text x="38" y="200" font-size="11.2" font-weight="700" fill="#1e3a8a">3. 2通貨金額 &amp; Strike の詳細：Buyer（権利保有者）視点での Put/Call 金額と strikeQuoteBasis の対応</text>
+
+          <rect x="38" y="214" width="380" height="144" rx="5" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
+          <text x="50" y="234" font-size="10.5" font-weight="700" fill="#0f172a">例 A: USD Call / JPY Put（Strike = 150.00 JPY per USD）</text>
+          <text x="50" y="255" font-size="9.8" font-family="monospace" fill="#334155">putCurrencyAmount : JPY 1,500,000,000 (Buyerが売る権利)</text>
+          <text x="50" y="273" font-size="9.8" font-family="monospace" fill="#334155">callCurrencyAmount: USD    10,000,000 (Buyerが買う権利)</text>
+          <text x="50" y="292" font-size="9.8" font-weight="700" font-family="monospace" fill="#1d4ed8">strike/rate       : 150.00</text>
+          <text x="50" y="310" font-size="9.8" font-weight="700" font-family="monospace" fill="#1d4ed8">strikeQuoteBasis  : PutCurrencyPerCallCurrency</text>
+          <text x="50" y="338" font-size="9.4" fill="#475569">分子=Put通貨(JPY) / 分母=Call通貨(USD) のため Put = Call &times; 150.00</text>
+
+          <rect x="438" y="214" width="384" height="144" rx="5" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
+          <text x="450" y="234" font-size="10.5" font-weight="700" fill="#0f172a">例 B: AUD Put / USD Call（Strike = 0.4920 USD per AUD）</text>
+          <text x="450" y="255" font-size="9.8" font-family="monospace" fill="#334155">putCurrencyAmount : AUD    75,000,000 (Buyerが売る権利)</text>
+          <text x="450" y="273" font-size="9.8" font-family="monospace" fill="#334155">callCurrencyAmount: USD    36,900,000 (Buyerが買う権利)</text>
+          <text x="450" y="292" font-size="9.8" font-weight="700" font-family="monospace" fill="#1d4ed8">strike/rate       : 0.4920</text>
+          <text x="450" y="310" font-size="9.8" font-weight="700" font-family="monospace" fill="#1d4ed8">strikeQuoteBasis  : CallCurrencyPerPutCurrency</text>
+          <text x="450" y="338" font-size="9.4" fill="#475569">分子=Call通貨(USD) / 分母=Put通貨(AUD) のため Call = Put &times; 0.4920</text>
+        </svg>
+        <div class="diagram-caption">図1: <code>FxOption</code>（<code>fpml-fx-5-12.xsd:761</code>）の要素順序（上段）と、要素群 3 の Buyer 視点における 2 通貨金額・<code>strikeQuoteBasis</code> の具体例（下段、<code>fx-ex09-euro-opt.xml</code> 等に準拠）</div>
+      </div>
+
+      <h3>1.1 Put/Call 2 通貨金額表記と <code>strikeQuoteBasis</code> の実務設計</h3>
+      <p>
+        FX オプションでは「USD Call」は同時に「JPY Put」であるため、株式・金利オプションのように単一想定元本＋Put/Call フラグだけでは権利行使時の受渡通貨ペアと各金額を一意に表現できません。そのため <code>FxOption</code> では、<strong>Buyer（<code>buyerPartyReference</code>）の視点</strong>から次の 3 要素を必須とします。
+      </p>
+      <ul>
+        <li><strong><code>putCurrencyAmount</code></strong>（<code>NonNegativeMoney</code>、<span class="xsd-ref">fpml-fx-5-12.xsd:805</span>）：Buyer が<strong>売る（引き渡す）権利</strong>を持つ通貨と金額。</li>
+        <li><strong><code>callCurrencyAmount</code></strong>（<code>NonNegativeMoney</code>、<span class="xsd-ref">fpml-fx-5-12.xsd:810</span>）：Buyer が<strong>買う（受け取る）権利</strong>を持つ通貨と金額。</li>
+        <li><strong><code>strike</code></strong>（<code>FxStrikePrice</code>、<span class="xsd-ref">fpml-fx-5-12.xsd:1132</span>）：行使レート <code>rate</code> と、レートの分子・分母を指定する <code>strikeQuoteBasis</code>（<code>StrikeQuoteBasisEnum</code>、<span class="xsd-ref">fpml-enum-5-12.xsd:4109</span>）。列挙値は <code>PutCurrencyPerCallCurrency</code> または <code>CallCurrencyPerPutCurrency</code> の 2 種です。</li>
+      </ul>
+      <p>
+        金額と行使レート <i>K</i> の整合関係は、<code>strikeQuoteBasis</code> に応じて次の通り決まります。
+      </p>
+      <div class="callout callout-note">
+        <div class="callout-title">金額と行使レート <i>K</i> の関係式</div>
+        <ul>
+          <li><code>PutCurrencyPerCallCurrency</code>（Put 通貨 / 1 Call 通貨）のとき：<i>Amount</i><sub>Put</sub> = <i>Amount</i><sub>Call</sub> &times; <i>K</i></li>
+          <li><code>CallCurrencyPerPutCurrency</code>（Call 通貨 / 1 Put 通貨）のとき：<i>Amount</i><sub>Call</sub> = <i>Amount</i><sub>Put</sub> &times; <i>K</i></li>
+        </ul>
+        <p style="margin-bottom:0;">
+          また、<code>soldAs</code>（<code>PutCallEnum</code>: <code>Put</code> / <code>Call</code>、<span class="xsd-ref">fpml-fx-5-12.xsd:816</span>、省略可）は「取引時にどちらの側（Put 建て／Call 建て）として顧客へ提示・販売したか」という商業上の記録属性であり、キャッシュフローの方向自体は <code>putCurrencyAmount</code> / <code>callCurrencyAmount</code> で一意に決まります。
+        </p>
+      </div>
+
+      <h3>1.2 Exercise スタイル（European vs American）・<code>premium</code>・NDO（<code>cashSettlement</code>）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>項目</th>
+              <th>要素名・型 / XSD 定義</th>
+              <th>必須・省略可と実務ポイント</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>European Exercise</strong></td>
+              <td><code>europeanExercise</code><br>(<code>FxEuropeanExercise</code>, <span class="xsd-ref">fpml-fx:498</span>)</td>
+              <td><code>expiryDate</code> [必須]、<code>expiryTime</code>（<code>BusinessCenterTime</code>）[省略可]、<code>cutName</code>（<code>CutName</code>, <span class="xsd-ref">:46</span>）[省略可]、<code>valueDate</code> [必須] の順に配置します。<code>cutName</code>（例：<code>NewYork</code>・<code>Tokyo</code>）は <code>expiryTime</code> の補足であり、<strong><code>expiryTime</code> なしで単独使用してはならない</strong>旨が XSD アノテーションに明記されています。</td>
+            </tr>
+            <tr>
+              <td><strong>American Exercise</strong></td>
+              <td><code>americanExercise</code><br>(<code>FxAmericanExercise</code>, <span class="xsd-ref">fpml-fx:151</span>)</td>
+              <td><code>FxDigitalAmericanExercise</code>（<span class="xsd-ref">:325</span>）を継承し、<code>commencementDate</code>（<code>AdjustableOrRelativeDate</code>）[必須]、<code>expiryDate</code> [必須]、<code>expiryTime</code> [省略可]、<code>cutName</code> [省略可]、<code>latestValueDate</code> [必須]、<code>multipleExercise</code>（<code>FxMultipleExercise</code>, <span class="xsd-ref">:744</span>、最小・最大行使額）[省略可] の順に持ちます。受渡日要素名が <code>valueDate</code> ではなく <strong><code>latestValueDate</code></strong> である点に注意します（<code>fx-ex10-amer-opt.xml</code>）。</td>
+            </tr>
+            <tr>
+              <td><strong>権利行使手続</strong></td>
+              <td><code>exerciseProcedure</code><br>(<code>ExerciseProcedure</code>, <span class="xsd-ref">fpml-shared:1521</span>)</td>
+              <td>省略可。<code>manualExercise</code> または <code>automaticExercise</code> の選択＋必須の <code>followUpConfirmation</code>（真偽値）。</td>
+            </tr>
+            <tr>
+              <td><strong>Premium</strong></td>
+              <td><code>premium</code><br>(<code>FxOptionPremium</code>, <span class="xsd-ref">fpml-fx:884</span>)</td>
+              <td><code>FxOption</code> 内では <code>minOccurs="0"</code>（最大 1 回）。<code>NonNegativePayment</code>（<span class="xsd-ref">fpml-shared:2500</span>）を継承し、<code>payerPartyReference</code>、<code>receiverPartyReference</code>、<code>paymentDate</code>（<code>AdjustableOrAdjustedDate</code>）、<code>paymentAmount</code> の順に配置し、続けて省略可の <code>settlementInformation</code>、<code>quote</code>（<code>PremiumQuote</code>, <span class="xsd-ref">fpml-fx:1354</span>）を置きます。<code>quoteBasis</code> は <code>PercentageOfCallCurrencyAmount</code>・<code>PercentageOfPutCurrencyAmount</code>・<code>CallCurrencyPerPutCurrency</code>・<code>PutCurrencyPerCallCurrency</code>・<code>Explicit</code> の 5 種です（<span class="xsd-ref">fpml-enum:3193</span>）。</td>
+            </tr>
+            <tr>
+              <td><strong>NDO / 現金決済</strong></td>
+              <td><code>cashSettlement</code><br>(<code>FxCashSettlement</code>, <span class="xsd-ref">fpml-fx:841</span>)</td>
+              <td>省略可。NDO（Non-Deliverable Option）や契約上の差額決済オプションで指定します。<strong>要素名は L05 の NDF（<code>nonDeliverableSettlement</code>）と異なり <code>cashSettlement</code></strong> ですが、中身の型は L05 と同じ <code>FxCashSettlement</code>（<span class="xsd-ref">fpml-shared:1763</span>：<code>settlementCurrency</code>＋<code>fixing</code> または EMTA 準拠の <code>rateSourceFixing</code>）を再利用します（<code>fx-ex11-non-deliverable-option.xml</code>）。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>1.3 完全 XML 例 1: European NDO（USD Call / KRW Put、EMTA <code>rateSourceFixing</code> 付き）</h3>
+      <p>
+        Vanilla European FX Option の全必須構造に加え、<code>soldAs</code>・<code>premium/quote</code>・NDO 用の <code>cashSettlement</code>（<code>rateSourceFixing</code>）を備えた <code>requestConfirmation</code> の完全例です。物理受渡の Vanilla Option では末尾の <code>&lt;cashSettlement&gt;</code> を省略します。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 1: European FX Option（USD Call / KRW Put NDO、requestConfirmation）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-20261224-NDO01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T09:15:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>FX-NDO-001<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>FXOPT-NDO-2026-01<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.cptyb.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>CPTY-NDO-7701<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxOption&gt;</span>
+      <span class="xml-tag">&lt;productType&gt;</span>ForeignExchange:NDO<span class="xml-tag">&lt;/productType&gt;</span>
+      <span class="xml-tag">&lt;buyerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;sellerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;tenorPeriod&gt;</span><span class="xml-tag">&lt;periodMultiplier&gt;</span>3<span class="xml-tag">&lt;/periodMultiplier&gt;</span><span class="xml-tag">&lt;period&gt;</span>M<span class="xml-tag">&lt;/period&gt;</span><span class="xml-tag">&lt;/tenorPeriod&gt;</span>
+      <span class="xml-tag">&lt;europeanExercise&gt;</span>
+        <span class="xml-tag">&lt;expiryDate&gt;</span>2027-03-24<span class="xml-tag">&lt;/expiryDate&gt;</span>
+        <span class="xml-tag">&lt;expiryTime&gt;</span>
+          <span class="xml-tag">&lt;hourMinuteTime&gt;</span>15:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span>
+          <span class="xml-tag">&lt;businessCenter&gt;</span>JPTO<span class="xml-tag">&lt;/businessCenter&gt;</span>
+        <span class="xml-tag">&lt;/expiryTime&gt;</span>
+        <span class="xml-tag">&lt;cutName&gt;</span>Tokyo<span class="xml-tag">&lt;/cutName&gt;</span>
+        <span class="xml-tag">&lt;valueDate&gt;</span>2027-03-26<span class="xml-tag">&lt;/valueDate&gt;</span>
+      <span class="xml-tag">&lt;/europeanExercise&gt;</span>
+      <span class="xml-tag">&lt;putCurrencyAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>KRW<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>14500000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/putCurrencyAmount&gt;</span>
+      <span class="xml-tag">&lt;callCurrencyAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/callCurrencyAmount&gt;</span>
+      <span class="xml-tag">&lt;soldAs&gt;</span>Call<span class="xml-tag">&lt;/soldAs&gt;</span>
+      <span class="xml-tag">&lt;strike&gt;</span>
+        <span class="xml-tag">&lt;rate&gt;</span>1450.00<span class="xml-tag">&lt;/rate&gt;</span>
+        <span class="xml-tag">&lt;strikeQuoteBasis&gt;</span>PutCurrencyPerCallCurrency<span class="xml-tag">&lt;/strikeQuoteBasis&gt;</span>
+      <span class="xml-tag">&lt;/strike&gt;</span>
+      <span class="xml-tag">&lt;spotRate&gt;</span>1435.00<span class="xml-tag">&lt;/spotRate&gt;</span>
+      <span class="xml-tag">&lt;premium&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentDate&gt;</span>
+          <span class="xml-tag">&lt;adjustableDate&gt;</span>
+            <span class="xml-tag">&lt;unadjustedDate&gt;</span>2026-12-28<span class="xml-tag">&lt;/unadjustedDate&gt;</span>
+            <span class="xml-tag">&lt;dateAdjustments&gt;</span><span class="xml-tag">&lt;businessDayConvention&gt;</span>NONE<span class="xml-tag">&lt;/businessDayConvention&gt;</span><span class="xml-tag">&lt;/dateAdjustments&gt;</span>
+          <span class="xml-tag">&lt;/adjustableDate&gt;</span>
+        <span class="xml-tag">&lt;/paymentDate&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>185000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;quote&gt;</span>
+          <span class="xml-tag">&lt;value&gt;</span>0.0185<span class="xml-tag">&lt;/value&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>PercentageOfCallCurrencyAmount<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+        <span class="xml-tag">&lt;/quote&gt;</span>
+      <span class="xml-tag">&lt;/premium&gt;</span>
+      <span class="xml-tag">&lt;cashSettlement&gt;</span>
+        <span class="xml-tag">&lt;settlementCurrency&gt;</span>USD<span class="xml-tag">&lt;/settlementCurrency&gt;</span>
+        <span class="xml-tag">&lt;rateSourceFixing&gt;</span>
+          <span class="xml-tag">&lt;settlementRateSource&gt;</span><span class="xml-tag">&lt;settlementRateOption&gt;</span>KRW.KFTC18/KRW02<span class="xml-tag">&lt;/settlementRateOption&gt;</span><span class="xml-tag">&lt;/settlementRateSource&gt;</span>
+          <span class="xml-tag">&lt;fixingDate&gt;</span>
+            <span class="xml-tag">&lt;unadjustedDate&gt;</span>2027-03-24<span class="xml-tag">&lt;/unadjustedDate&gt;</span>
+            <span class="xml-tag">&lt;dateAdjustments&gt;</span>
+              <span class="xml-tag">&lt;businessDayConvention&gt;</span>PRECEDING<span class="xml-tag">&lt;/businessDayConvention&gt;</span>
+              <span class="xml-tag">&lt;businessCenters&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>KRSE<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/businessCenters&gt;</span>
+            <span class="xml-tag">&lt;/dateAdjustments&gt;</span>
+          <span class="xml-tag">&lt;/fixingDate&gt;</span>
+        <span class="xml-tag">&lt;/rateSourceFixing&gt;</span>
+      <span class="xml-tag">&lt;/cashSettlement&gt;</span>
+    <span class="xml-tag">&lt;/fxOption&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>213800QILIUD4ROSUO03<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. Barrier Feature（<code>features</code>）と <code>fxDigitalOption</code>（Digital / Touch）</h2>
+      <p>
+        バリア条件付きの通常オプションと、条件達成時に定額キャッシュを支払うデジタル／タッチオプションは、FpML 5.12 では<strong>商品要素レベルで明確に分離</strong>されています。前者は <code>fxOption/features/barrier</code>、後者は独立商品要素 <code>fxDigitalOption</code> を用います。
+      </p>
+
+      <h3>2.1 <code>fxOption/features</code> による Single / Double Barrier 表現</h3>
+      <p>
+        <code>FxOptionFeatures</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:851</span>）は <code>xsd:choice</code> で「<code>asian</code>（<code>FxAsianFeature</code>, <span class="xsd-ref">:167</span>）＋省略可の <code>barrier</code>（0..&infin;）」または「<code>barrier</code> のみ（1..&infin;）」を取ります。ダブルバリア（Double Knock-Out / Double Knock-In / KIKO 等）は、<code>&lt;features&gt;</code> 配下に <code>&lt;barrier&gt;</code> を 2 つ並べて表現します（<code>fx-ex13-fx-dbl-barrier-option.xml</code>）。
+      </p>
+      <p>
+        <code>FxBarrierFeature</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:254</span>）の要素順は以下の通りです。
+      </p>
+      <ol>
+        <li><strong><code>barrierType</code></strong>（<code>FxBarrierTypeEnum</code>、<span class="xsd-ref">fpml-enum-5-12.xsd:2007</span>）：<code>Knockin</code> または <code>Knockout</code>（大文字小文字に注意：<code>KnockIn</code> ではなく <code>Knockin</code>）。列挙には <code>ReverseKnockin</code>・<code>ReverseKnockout</code> も定義されていますが非推奨であり、<code>barrierType</code>＋<code>direction</code> の併用が推奨されます。</li>
+        <li><strong><code>direction</code></strong>（<code>FxBarrierDirectionEnum</code>、<span class="xsd-ref">fpml-enum-5-12.xsd:1956</span>、省略可）：<code>Up</code>（トリガーレート以上）または <code>Down</code>（トリガーレート以下）。</li>
+        <li><strong><code>quotedCurrencyPair</code></strong>・<strong><code>triggerRate</code></strong>・<strong><code>informationSource</code></strong>（1..&infin;）：バリア観測に用いる通貨ペア・基準レート・マーケットソース（例：Reuters <code>JPY=</code>）。</li>
+        <li><strong>観測期間または離散観測点</strong>（<code>xsd:choice minOccurs="0"</code>）：
+          連続観測（American / Window Barrier）なら <code>observationStartDate</code>（省略可の <code>observationStartTime</code>）、省略可の <code>observationEndDate</code>（省略可の <code>observationEndTime</code>）の順に記述します。
+          離散・ヨーロピアンバリアなら <code>observationPoint</code>（<code>FxBusinessCenterDateTime</code>, <code>1..&infin;</code>）を使用します。</li>
+      </ol>
+
+      <div class="callout callout-tip">
+        <div class="callout-title">Booking 設計メモ：Barrier Option のリベート（Rebate）はどう表現するか</div>
+        <p style="margin-bottom:0;">
+          <code>FxBarrierFeature</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:254</span>）にはリベート金額を直接格納する要素がありません。一方、<code>FxOptionPayout</code>（<span class="xsd-ref">fpml-fx-5-12.xsd:863</span>）の XSD 解説には「Barrier Option または Digital Option でトリガー発生（または不発生）時に支払われる固定ペイアウト」と記載されています。実務の FpML 5.12 マッピングでは、<strong>リベート付きノックアウト（またはノックイン不成立リベート）は、<code>fxOption</code>（バリア本体）＋ <code>fxDigitalOption</code>（One-Touch / No-Touch によるリベート部分）を <code>strategy</code>（または <code>tradePackage</code>）に束ねて表現</strong>する設計を採ります。
+        </p>
+      </div>
+
+      <h3>2.2 <code>fxDigitalOption</code>（European Binary / One-Touch / No-Touch）</h3>
+      <p>
+        商品要素 <strong><code>fxDigitalOption</code></strong>（<span class="xsd-ref">fpml-fx-5-12.xsd:1450</span>、型 <strong><code>FxDigitalOption</code></strong> <span class="xsd-ref">:361</span>）は、<code>Option</code> を継承し、行使スタイルとトリガー構造を <strong><code>xsd:choice</code> で強制ペアリング</strong>している点が特徴です。
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>比較軸</th>
+              <th><code>fxOption</code>（Vanilla / NDO / Barrier）</th>
+              <th><code>fxDigitalOption</code> — European Digital</th>
+              <th><code>fxDigitalOption</code> — Touch / No-Touch</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Exercise と条件の組</strong></td>
+              <td><code>europeanExercise</code> または <code>americanExercise</code>（＋<code>features/barrier</code>）</td>
+              <td><code>europeanExercise</code> ＋ <strong><code>trigger</code></strong>（<code>FxTrigger</code>, <span class="xsd-ref">:1267</span>, <code>1..&infin;</code>）</td>
+              <td><code>americanExercise</code>（<code>FxDigitalAmericanExercise</code>）＋ <strong><code>touch</code></strong>（<code>FxTouch</code>, <span class="xsd-ref">:1197</span>, <code>1..&infin;</code>）</td>
+            </tr>
+            <tr>
+              <td><strong>トリガー条件列挙</strong></td>
+              <td><code>barrierType</code>（<code>Knockin</code> / <code>Knockout</code>）＋ <code>direction</code>（<code>Up</code> / <code>Down</code>）</td>
+              <td><code>triggerCondition</code>（<code>TriggerConditionEnum</code>：<br><code>AtOrAbove</code> / <code>AtOrBelow</code>、<code>Above</code>・<code>Below</code> は非推奨）</td>
+              <td><code>touchCondition</code>（<code>Touch</code> / <code>Notouch</code>）＋ <code>direction</code>（<code>AtOrAbove</code> / <code>AtOrBelow</code>）</td>
+            </tr>
+            <tr>
+              <td><strong><code>spotRate</code> の配置</strong></td>
+              <td><code>fxOption</code> 直下（<code>strike</code> の直後）</td>
+              <td><code>trigger</code> 内（<code>triggerRate</code> の直後）</td>
+              <td><code>touch</code> 内（<code>triggerRate</code> の直後）</td>
+            </tr>
+            <tr>
+              <td><strong>離散観測点の下限</strong></td>
+              <td><code>barrier/observationPoint</code>（<code>minOccurs="1"</code>）</td>
+              <td>満期時点の 1 回判定（観測期間要素なし）</td>
+              <td><code>touch/observationPoint</code>（<strong><code>minOccurs="2"</code></strong>）または連続期間</td>
+            </tr>
+            <tr>
+              <td><strong>ペイアウト / 元本</strong></td>
+              <td><code>putCurrencyAmount</code>・<code>callCurrencyAmount</code>・<code>strike</code></td>
+              <td colspan="2"><strong><code>payout</code></strong>（<code>FxOptionPayout</code>, <span class="xsd-ref">:863</span>）：<code>currency</code>・<code>amount</code>・<code>payoutStyle</code>（<code>Immediate</code> / <code>Deferred</code>）・省略可 <code>settlementInformation</code></td>
+            </tr>
+            <tr>
+              <td><strong><code>premium</code> 多重度</strong></td>
+              <td><code>0..1</code>（単一プレミアム）</td>
+              <td colspan="2"><code>0..&infin;</code>（分割プレミアム等にも対応）</td>
+            </tr>
+            <tr>
+              <td><strong>対応公式サンプル</strong></td>
+              <td><code>fx-ex09</code>〜<code>13</code></td>
+              <td><code>fx-ex14</code>（Euro Digital）, <code>fx-ex15</code>（Range Digital）</td>
+              <td><code>fx-ex16</code>（One-Touch）, <code>fx-ex17</code>（No-Touch）, <code>fx-ex18</code>〜<code>19</code>（Double）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>2.3 完全 XML 例 2: Double Knock-Out Barrier <code>fxOption</code> &amp; One-Touch <code>fxDigitalOption</code></h3>
+      <p>
+        以下は、USD/JPY の Double Knock-Out Barrier Option（公式サンプル <code>fx-ex13</code> 準拠）と、GBP/USD の American One-Touch Digital Option（公式サンプル <code>fx-ex16</code> 準拠、<code>payoutStyle="Deferred"</code>）の 2 つの完全 XML 例です。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 2A: Double Knock-Out Barrier FX Option（USD Call / JPY Put）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-20261224-DKO01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYDEFF<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T10:00:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>FX-DKO-001<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>FXBAR-20261224-01<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxOption&gt;</span>
+      <span class="xml-tag">&lt;productType&gt;</span>ForeignExchange:VanillaOption:DoubleBarrier<span class="xml-tag">&lt;/productType&gt;</span>
+      <span class="xml-tag">&lt;buyerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;sellerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;europeanExercise&gt;</span>
+        <span class="xml-tag">&lt;expiryDate&gt;</span>2027-03-24<span class="xml-tag">&lt;/expiryDate&gt;</span>
+        <span class="xml-tag">&lt;expiryTime&gt;</span><span class="xml-tag">&lt;hourMinuteTime&gt;</span>10:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>USNY<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/expiryTime&gt;</span>
+        <span class="xml-tag">&lt;cutName&gt;</span>NewYork<span class="xml-tag">&lt;/cutName&gt;</span>
+        <span class="xml-tag">&lt;valueDate&gt;</span>2027-03-26<span class="xml-tag">&lt;/valueDate&gt;</span>
+      <span class="xml-tag">&lt;/europeanExercise&gt;</span>
+      <span class="xml-tag">&lt;putCurrencyAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>1500000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/putCurrencyAmount&gt;</span>
+      <span class="xml-tag">&lt;callCurrencyAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/callCurrencyAmount&gt;</span>
+      <span class="xml-tag">&lt;strike&gt;</span>
+        <span class="xml-tag">&lt;rate&gt;</span>150.00<span class="xml-tag">&lt;/rate&gt;</span>
+        <span class="xml-tag">&lt;strikeQuoteBasis&gt;</span>PutCurrencyPerCallCurrency<span class="xml-tag">&lt;/strikeQuoteBasis&gt;</span>
+      <span class="xml-tag">&lt;/strike&gt;</span>
+      <span class="xml-tag">&lt;spotRate&gt;</span>152.50<span class="xml-tag">&lt;/spotRate&gt;</span>
+      <span class="xml-tag">&lt;features&gt;</span>
+        <span class="xml-tag">&lt;barrier&gt;</span>
+          <span class="xml-tag">&lt;barrierType&gt;</span>Knockout<span class="xml-tag">&lt;/barrierType&gt;</span>
+          <span class="xml-tag">&lt;direction&gt;</span>Down<span class="xml-tag">&lt;/direction&gt;</span>
+          <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+            <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span>
+            <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+          <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;triggerRate&gt;</span>145.00<span class="xml-tag">&lt;/triggerRate&gt;</span>
+          <span class="xml-tag">&lt;informationSource&gt;</span><span class="xml-tag">&lt;rateSource&gt;</span>Reuters<span class="xml-tag">&lt;/rateSource&gt;</span><span class="xml-tag">&lt;rateSourcePage&gt;</span>JPY=<span class="xml-tag">&lt;/rateSourcePage&gt;</span><span class="xml-tag">&lt;/informationSource&gt;</span>
+          <span class="xml-tag">&lt;observationStartDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/observationStartDate&gt;</span>
+          <span class="xml-tag">&lt;observationEndDate&gt;</span>2027-03-24<span class="xml-tag">&lt;/observationEndDate&gt;</span>
+          <span class="xml-tag">&lt;observationEndTime&gt;</span><span class="xml-tag">&lt;hourMinuteTime&gt;</span>10:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>USNY<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/observationEndTime&gt;</span>
+        <span class="xml-tag">&lt;/barrier&gt;</span>
+        <span class="xml-tag">&lt;barrier&gt;</span>
+          <span class="xml-tag">&lt;barrierType&gt;</span>Knockout<span class="xml-tag">&lt;/barrierType&gt;</span>
+          <span class="xml-tag">&lt;direction&gt;</span>Up<span class="xml-tag">&lt;/direction&gt;</span>
+          <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+            <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span>
+            <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+          <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;triggerRate&gt;</span>160.00<span class="xml-tag">&lt;/triggerRate&gt;</span>
+          <span class="xml-tag">&lt;informationSource&gt;</span><span class="xml-tag">&lt;rateSource&gt;</span>Reuters<span class="xml-tag">&lt;/rateSource&gt;</span><span class="xml-tag">&lt;rateSourcePage&gt;</span>JPY=<span class="xml-tag">&lt;/rateSourcePage&gt;</span><span class="xml-tag">&lt;/informationSource&gt;</span>
+          <span class="xml-tag">&lt;observationStartDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/observationStartDate&gt;</span>
+          <span class="xml-tag">&lt;observationEndDate&gt;</span>2027-03-24<span class="xml-tag">&lt;/observationEndDate&gt;</span>
+          <span class="xml-tag">&lt;observationEndTime&gt;</span><span class="xml-tag">&lt;hourMinuteTime&gt;</span>10:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>USNY<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/observationEndTime&gt;</span>
+        <span class="xml-tag">&lt;/barrier&gt;</span>
+      <span class="xml-tag">&lt;/features&gt;</span>
+      <span class="xml-tag">&lt;premium&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentDate&gt;</span>
+          <span class="xml-tag">&lt;adjustableDate&gt;</span>
+            <span class="xml-tag">&lt;unadjustedDate&gt;</span>2026-12-28<span class="xml-tag">&lt;/unadjustedDate&gt;</span>
+            <span class="xml-tag">&lt;dateAdjustments&gt;</span><span class="xml-tag">&lt;businessDayConvention&gt;</span>NONE<span class="xml-tag">&lt;/businessDayConvention&gt;</span><span class="xml-tag">&lt;/dateAdjustments&gt;</span>
+          <span class="xml-tag">&lt;/adjustableDate&gt;</span>
+        <span class="xml-tag">&lt;/paymentDate&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>82000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/premium&gt;</span>
+    <span class="xml-tag">&lt;/fxOption&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>213800QILIUD4ROSUO03<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 2B: American One-Touch Digital Option（GBP/USD、payoutStyle=Deferred）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-20261224-OT01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYGB2L<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T10:10:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>FX-OT-001<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>FXDIG-OT-2026-01<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;fxDigitalOption&gt;</span>
+      <span class="xml-tag">&lt;productType&gt;</span>ForeignExchange:DigitalOption:OneTouch<span class="xml-tag">&lt;/productType&gt;</span>
+      <span class="xml-tag">&lt;buyerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;sellerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;americanExercise&gt;</span>
+        <span class="xml-tag">&lt;commencementDate&gt;</span>
+          <span class="xml-tag">&lt;adjustableDate&gt;</span>
+            <span class="xml-tag">&lt;unadjustedDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/unadjustedDate&gt;</span>
+            <span class="xml-tag">&lt;dateAdjustments&gt;</span>
+              <span class="xml-tag">&lt;businessDayConvention&gt;</span>FOLLOWING<span class="xml-tag">&lt;/businessDayConvention&gt;</span>
+              <span class="xml-tag">&lt;businessCenters&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>GBLO<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/businessCenters&gt;</span>
+            <span class="xml-tag">&lt;/dateAdjustments&gt;</span>
+          <span class="xml-tag">&lt;/adjustableDate&gt;</span>
+        <span class="xml-tag">&lt;/commencementDate&gt;</span>
+        <span class="xml-tag">&lt;expiryDate&gt;</span>2027-01-25<span class="xml-tag">&lt;/expiryDate&gt;</span>
+        <span class="xml-tag">&lt;expiryTime&gt;</span><span class="xml-tag">&lt;hourMinuteTime&gt;</span>14:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>GBLO<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/expiryTime&gt;</span>
+        <span class="xml-tag">&lt;cutName&gt;</span>LondonEveningPgm<span class="xml-tag">&lt;/cutName&gt;</span>
+        <span class="xml-tag">&lt;latestValueDate&gt;</span>2027-01-27<span class="xml-tag">&lt;/latestValueDate&gt;</span>
+      <span class="xml-tag">&lt;/americanExercise&gt;</span>
+      <span class="xml-tag">&lt;touch&gt;</span>
+        <span class="xml-tag">&lt;touchCondition&gt;</span>Touch<span class="xml-tag">&lt;/touchCondition&gt;</span>
+        <span class="xml-tag">&lt;direction&gt;</span>AtOrAbove<span class="xml-tag">&lt;/direction&gt;</span>
+        <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;currency1&gt;</span>GBP<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>USD<span class="xml-tag">&lt;/currency2&gt;</span>
+          <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+        <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+        <span class="xml-tag">&lt;triggerRate&gt;</span>1.3200<span class="xml-tag">&lt;/triggerRate&gt;</span>
+        <span class="xml-tag">&lt;spotRate&gt;</span>1.2700<span class="xml-tag">&lt;/spotRate&gt;</span>
+        <span class="xml-tag">&lt;informationSource&gt;</span><span class="xml-tag">&lt;rateSource&gt;</span>Reuters<span class="xml-tag">&lt;/rateSource&gt;</span><span class="xml-tag">&lt;rateSourcePage&gt;</span>GBP=<span class="xml-tag">&lt;/rateSourcePage&gt;</span><span class="xml-tag">&lt;/informationSource&gt;</span>
+        <span class="xml-tag">&lt;observationStartDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/observationStartDate&gt;</span>
+        <span class="xml-tag">&lt;observationEndDate&gt;</span>2027-01-25<span class="xml-tag">&lt;/observationEndDate&gt;</span>
+        <span class="xml-tag">&lt;observationEndTime&gt;</span><span class="xml-tag">&lt;hourMinuteTime&gt;</span>14:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>GBLO<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/observationEndTime&gt;</span>
+      <span class="xml-tag">&lt;/touch&gt;</span>
+      <span class="xml-tag">&lt;payout&gt;</span>
+        <span class="xml-tag">&lt;currency&gt;</span>GBP<span class="xml-tag">&lt;/currency&gt;</span>
+        <span class="xml-tag">&lt;amount&gt;</span>1000000<span class="xml-tag">&lt;/amount&gt;</span>
+        <span class="xml-tag">&lt;payoutStyle&gt;</span>Deferred<span class="xml-tag">&lt;/payoutStyle&gt;</span>
+      <span class="xml-tag">&lt;/payout&gt;</span>
+      <span class="xml-tag">&lt;premium&gt;</span>
+        <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;paymentDate&gt;</span>
+          <span class="xml-tag">&lt;adjustableDate&gt;</span>
+            <span class="xml-tag">&lt;unadjustedDate&gt;</span>2026-12-28<span class="xml-tag">&lt;/unadjustedDate&gt;</span>
+            <span class="xml-tag">&lt;dateAdjustments&gt;</span><span class="xml-tag">&lt;businessDayConvention&gt;</span>NONE<span class="xml-tag">&lt;/businessDayConvention&gt;</span><span class="xml-tag">&lt;/dateAdjustments&gt;</span>
+          <span class="xml-tag">&lt;/adjustableDate&gt;</span>
+        <span class="xml-tag">&lt;/paymentDate&gt;</span>
+        <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>GBP<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>145000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;/premium&gt;</span>
+    <span class="xml-tag">&lt;/fxDigitalOption&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>213800QILIUD4ROSUO03<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. 複数取引の束ね方：<code>strategy</code>（<code>strategyComponentIdentifier</code>）vs <code>tradePackage</code></h2>
+      <p>
+        フロントオフィスの FX オプション実務では、Straddle・Strangle・Risk Reversal・Butterfly といった複数オプションの同時執行や、<strong>FX Option＋Spot Delta Hedge（Live Execution）</strong>のように異種商品を同時約定するケースが日常的に発生します。FpML 5.12 にはこれらを束ねる 2 つの公式モデルがあり、Booking システムの取引粒度と下流ライフサイクルに直結します。
+      </p>
+
+      <div class="diagram-box" role="img" aria-label="strategy（1 trade 内複数 product）と tradePackage（複数独立 trade）の構造比較">
+        <svg viewBox="0 0 860 365" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:840px;margin:0 auto;">
+          <defs>
+            <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e" />
+            </marker>
+          </defs>
+          <!-- Left: strategy -->
+          <rect x="10" y="10" width="412" height="345" rx="8" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.4"/>
+          <text x="24" y="32" font-size="11.5" font-weight="700" font-family="monospace" fill="#115e59">方式 A: &lt;trade&gt; / &lt;strategy&gt; (1 取引・複数 product)</text>
+
+          <rect x="24" y="44" width="384" height="62" rx="5" fill="#ffffff" stroke="#0f766e"/>
+          <text x="34" y="62" font-size="10.2" font-weight="700" font-family="monospace" fill="#0f172a">&lt;tradeHeader&gt; (全コンポーネント共有)</text>
+          <text x="34" y="78" font-size="9.3" font-family="monospace" fill="#334155">partyTradeIdentifier id="opt1Uti" / id="opt2Uti"</text>
+          <text x="34" y="93" font-size="9.3" font-family="monospace" fill="#64748b">partyTradeIdentifier (strategy 全体 ID) + tradeDate</text>
+
+          <rect x="24" y="116" width="384" height="226" rx="5" fill="#ffffff" stroke="#1e293b"/>
+          <text x="34" y="135" font-size="10.2" font-weight="700" font-family="monospace" fill="#0f172a">&lt;strategy&gt; : Strategy (fpml-doc-5-12.xsd:1389)</text>
+          <text x="34" y="151" font-size="9.3" font-family="monospace" fill="#475569">&lt;productType&gt;Straddle&lt;/productType&gt; [省略可]</text>
+
+          <rect x="34" y="160" width="364" height="62" rx="4" fill="#eff6ff" stroke="#1d4ed8"/>
+          <text x="44" y="177" font-size="9.6" font-weight="700" font-family="monospace" fill="#1e3a8a">&lt;strategyComponentIdentifier&gt; [0..&infin;] (:1411)</text>
+          <text x="44" y="193" font-size="9.2" font-family="monospace" fill="#334155">tradeIdentifierReference href="opt1Uti" [1..&infin;]</text>
+          <text x="44" y="209" font-size="9.2" font-family="monospace" fill="#334155">componentReference href="opt1" (ProductReference)</text>
+
+          <rect x="34" y="232" width="176" height="98" rx="4" fill="#f8fafc" stroke="#64748b"/>
+          <text x="44" y="250" font-size="9.8" font-weight="700" font-family="monospace" fill="#0f172a">&lt;fxOption id="opt1"&gt;</text>
+          <text x="44" y="268" font-size="9.2" fill="#475569">例: EUR Put / USD Call</text>
+          <text x="44" y="284" font-size="9.2" fill="#475569">※単一 tradeHeader のため</text>
+          <text x="44" y="299" font-size="9.2" fill="#475569">Book/Desk は原則同一</text>
+          <text x="44" y="316" font-size="9.0" font-family="monospace" fill="#0f766e">Product/@id を参照</text>
+
+          <rect x="222" y="232" width="176" height="98" rx="4" fill="#f8fafc" stroke="#64748b"/>
+          <text x="232" y="250" font-size="9.8" font-weight="700" font-family="monospace" fill="#0f172a">&lt;fxOption id="opt2"&gt;</text>
+          <text x="232" y="268" font-size="9.2" fill="#475569">または &lt;fxSingleLeg&gt;</text>
+          <text x="232" y="284" font-size="9.2" fill="#475569">(Delta Hedge 同居も可)</text>
+          <text x="232" y="299" font-size="9.2" fill="#475569">fx-ex23 / fx-ex24 / ex25</text>
+          <text x="232" y="316" font-size="9.0" font-family="monospace" fill="#0f766e">premiumProductReference 可</text>
+
+          <!-- Right: tradePackage -->
+          <rect x="438" y="10" width="412" height="345" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.4"/>
+          <text x="452" y="32" font-size="11.5" font-weight="700" font-family="monospace" fill="#92400e">方式 B: &lt;tradePackage&gt; (1 パッケージ・複数 trade)</text>
+
+          <rect x="452" y="44" width="384" height="68" rx="5" fill="#ffffff" stroke="#d97706"/>
+          <text x="462" y="62" font-size="10.2" font-weight="700" font-family="monospace" fill="#92400e">&lt;packageHeader&gt; [省略可] (fpml-business-events:880)</text>
+          <text x="462" y="78" font-size="9.3" font-family="monospace" fill="#334155">packageIdentifier (IssuerTradeId) / orderIdentifier</text>
+          <text x="462" y="94" font-size="9.3" font-family="monospace" fill="#334155">packageType / size / originatingEvent / packageInformation</text>
+
+          <rect x="452" y="122" width="384" height="104" rx="5" fill="#ffffff" stroke="#1e293b"/>
+          <text x="462" y="140" font-size="10.2" font-weight="700" font-family="monospace" fill="#0f172a">&lt;trade&gt; #1（FX Option 本体）</text>
+          <text x="462" y="157" font-size="9.3" font-family="monospace" fill="#1d4ed8">&lt;tradeHeader&gt;: 独立 Trade ID・Option Desk/Book</text>
+          <text x="462" y="173" font-size="9.3" font-family="monospace" fill="#334155">&lt;fxOption&gt;: 6M 満期（独立して行使・部分解約可）</text>
+          <text x="462" y="191" font-size="9.2" fill="#475569">独自の partyTradeInformation / trader / originatingPackage</text>
+          <text x="462" y="211" font-size="9.1" fill="#64748b">TradingEventsBase.model (:1536) で requestConfirmation 等に収容</text>
+
+          <rect x="452" y="236" width="384" height="106" rx="5" fill="#ffffff" stroke="#1e293b"/>
+          <text x="462" y="254" font-size="10.2" font-weight="700" font-family="monospace" fill="#0f172a">&lt;trade&gt; #2（Spot Delta Hedge）</text>
+          <text x="462" y="271" font-size="9.3" font-family="monospace" fill="#0f766e">&lt;tradeHeader&gt;: 独立 Trade ID・Spot Desk/Book</text>
+          <text x="462" y="287" font-size="9.3" font-family="monospace" fill="#334155">&lt;fxSingleLeg&gt;: T+2 決済（2 営業日後に単独満期終了）</text>
+          <text x="462" y="305" font-size="9.2" fill="#475569">独自の決済指図・規制報告対象外（Spot）の分離が容易</text>
+          <text x="462" y="325" font-size="9.1" fill="#64748b">+ 末尾に &lt;approvals&gt; [省略可] (pkg-ex01 参照)</text>
+        </svg>
+        <div class="diagram-caption">図2: <code>strategy</code>（<code>fpml-doc-5-12.xsd:1389</code>）と <code>tradePackage</code>（<code>fpml-business-events-5-12.xsd:1163</code>）の構造比較</div>
+      </div>
+
+      <h3>3.1 <code>strategy</code> と <code>strategyComponentIdentifier</code> の仕組み</h3>
+      <p>
+        商品要素 <strong><code>strategy</code></strong>（<span class="xsd-ref">fpml-doc-5-12.xsd:1865</span>、<code>substitutionGroup="product"</code>、型 <code>Strategy</code> <span class="xsd-ref">:1389</span>）は、<code>Product</code> を継承し、単一の <code>&lt;trade&gt;</code> の中に複数の商品要素（<code>&lt;xsd:element ref="product" maxOccurs="unbounded" /&gt;</code>）を格納します。<code>fx-ex23-straddle.xml</code>（2 本の <code>fxOption</code>）や <code>fx-ex24-delta-hedge.xml</code>（<code>fxOption</code>＋<code>fxSingleLeg</code>）がこの形式です。
+      </p>
+      <p>
+        規制報告（USI / UTI）や照合のため、<code>strategy</code> 内の構成要素ごとに個別の取引 ID を紐付けたい場合は、<code>product</code> 群より前に <strong><code>strategyComponentIdentifier</code></strong>（<code>StrategyComponentIdentification</code>、<span class="xsd-ref">fpml-doc-5-12.xsd:1411</span>、<code>0..&infin;</code>）を配置します（<code>fx-ex25-option-strategyComponentIdentifier.xml</code>）。L06 の <code>fxSwap</code> では各レグ（<code>nearLeg</code> / <code>farLeg</code>）の内部に <code>tradeIdentifierReference</code> を置きましたが、<code>strategy</code> では子商品側に <code>id</code> 属性（<code>Product/@id</code>）を付け、親の <code>strategy</code> 先頭で次のようにマッピングします。
+      </p>
+      <ul>
+        <li><strong><code>tradeIdentifierReference</code></strong>（<code>1..&infin;</code>）：<code>tradeHeader/partyTradeIdentifier/@id</code> を参照（1 コンポーネントに USI・UTI 等を複数紐付け可）。</li>
+        <li><strong><code>componentReference</code></strong>（<code>ProductReference</code>, <span class="xsd-ref">fpml-shared-5-12.xsd:3248</span>）：子商品（例：<code>&lt;fxOption id="Option1"&gt;</code>）の <code>@id</code> を参照。</li>
+      </ul>
+
+      <h3>3.2 <code>tradePackage</code> の仕組みとフロント Booking 設計トレードオフ</h3>
+      <p>
+        <strong><code>tradePackage</code></strong>（型 <code>TradePackage</code>、<span class="xsd-ref">fpml-business-events-5-12.xsd:1163</span>）は、<code>TradingEventsBase.model</code>（<span class="xsd-ref">:1536</span>）の選択肢として <code>requestConfirmation</code>・<code>executionNotification</code>・<code>executionAdvice</code> のすべてに配置できます。先頭に省略可の <code>packageHeader</code>（<code>PackageHeader</code>、<span class="xsd-ref">:880</span>：<code>packageIdentifier</code>・<code>orderIdentifier</code>・<code>packageType</code>・<code>size</code>・<code>originatingEvent</code>・<code>packageInformation</code>）を持ち、続けて複数の独立した <code>&lt;trade&gt;</code>（または <code>TradeReferenceInformation.model</code> / <code>tradeIdentifier</code>）を束ねます（公式サンプル <code>business-processes/packages/pkg-ex01-pkge-execution-notification.xml</code>）。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>設計判断軸</th>
+              <th><code>trade/strategy</code>（1 取引・複数 product）</th>
+              <th><code>tradePackage</code>（1 パッケージ・複数独立 trade）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Book / Desk / Trader 分離</strong></td>
+              <td><code>tradeHeader</code> が 1 つのため、原則として全構成要素が同一 Book / Desk に帰属する。</td>
+              <td>各 <code>&lt;trade&gt;</code> が独立した <code>tradeHeader</code>（<code>partyTradeInformation</code>）と <code>accountReference</code> を持つため、Option Desk と Spot Desk の分離計上に適合する。</td>
+            </tr>
+            <tr>
+              <td><strong>期中・満期ライフサイクル</strong></td>
+              <td>契約全体が 1 取引のため、片側レグだけの早期解約・部分行使・ノベーション管理が複雑になりやすい。</td>
+              <td>Spot Delta Hedge は T+2 で単独満期終了させ、Option 本体のみ 6M 満期まで期中変更・バリア監視・行使を独立追跡できる。</td>
+            </tr>
+            <tr>
+              <td><strong>規制報告（USI/UTI）</strong></td>
+              <td><code>strategyComponentIdentifier</code> で構成要素別に USI/UTI を紐付け可能。</td>
+              <td>各 <code>&lt;trade&gt;</code> 自身が独立した USI/UTI を保持でき、Spot（報告対象外）と Option（報告対象）の切り分けも明快。</td>
+            </tr>
+            <tr>
+              <td><strong>適したフロント実務ユースケース</strong></td>
+              <td>単一コンファメーション上で一体契約となる Straddle / Risk Reversal / Barrier＋Rebate 等の複合オプション。</td>
+              <td>Option＋Spot Delta Hedge（Live Execution）、多レグ一括執行注文（Package Order）で下流管理・デスク帰属が異なる取引群。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>3.3 完全 XML 例 3A: Straddle（<code>strategy</code> ＋ <code>strategyComponentIdentifier</code>）</h3>
+      <p>
+        公式サンプル <code>fx-ex23</code>・<code>fx-ex25</code> を統合した EUR/USD ATM Straddle（EUR Put＋EUR Call、構成要素別 UTI 紐付け＋全体 ID 共存）の完全 XML です。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 3A: EUR/USD Straddle（strategy + strategyComponentIdentifier）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-20261224-STR01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T10:30:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>FX-STR-001<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;trade&gt;</span>
+    <span class="xml-tag">&lt;tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier</span> <span class="xml-attr">id</span>=<span class="xml-val">"opt1Uti"</span><span class="xml-tag">&gt;</span>
+        <span class="xml-tag">&lt;issuer</span> <span class="xml-attr">issuerIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/issuer-identifier"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/issuer&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/unique-transaction-identifier"</span><span class="xml-tag">&gt;</span>UTI20261224STRPUT01<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier</span> <span class="xml-attr">id</span>=<span class="xml-val">"opt2Uti"</span><span class="xml-tag">&gt;</span>
+        <span class="xml-tag">&lt;issuer</span> <span class="xml-attr">issuerIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/issuer-identifier"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/issuer&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/unique-transaction-identifier"</span><span class="xml-tag">&gt;</span>UTI20261224STRCALL02<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>STR-20261224-01<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/tradeDate&gt;</span>
+    <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+    <span class="xml-tag">&lt;strategy&gt;</span>
+      <span class="xml-tag">&lt;productType&gt;</span>Straddle<span class="xml-tag">&lt;/productType&gt;</span>
+      <span class="xml-tag">&lt;strategyComponentIdentifier&gt;</span>
+        <span class="xml-tag">&lt;tradeIdentifierReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"opt1Uti"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;componentReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"optPut"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;/strategyComponentIdentifier&gt;</span>
+      <span class="xml-tag">&lt;strategyComponentIdentifier&gt;</span>
+        <span class="xml-tag">&lt;tradeIdentifierReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"opt2Uti"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;componentReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"optCall"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;/strategyComponentIdentifier&gt;</span>
+      <span class="xml-tag">&lt;fxOption</span> <span class="xml-attr">id</span>=<span class="xml-val">"optPut"</span><span class="xml-tag">&gt;</span>
+        <span class="xml-tag">&lt;buyerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;sellerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;europeanExercise&gt;</span>
+          <span class="xml-tag">&lt;expiryDate&gt;</span>2027-01-25<span class="xml-tag">&lt;/expiryDate&gt;</span>
+          <span class="xml-tag">&lt;expiryTime&gt;</span><span class="xml-tag">&lt;hourMinuteTime&gt;</span>10:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>USNY<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/expiryTime&gt;</span>
+          <span class="xml-tag">&lt;cutName&gt;</span>NewYork<span class="xml-tag">&lt;/cutName&gt;</span>
+          <span class="xml-tag">&lt;valueDate&gt;</span>2027-01-27<span class="xml-tag">&lt;/valueDate&gt;</span>
+        <span class="xml-tag">&lt;/europeanExercise&gt;</span>
+        <span class="xml-tag">&lt;putCurrencyAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>EUR<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/putCurrencyAmount&gt;</span>
+        <span class="xml-tag">&lt;callCurrencyAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10800000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/callCurrencyAmount&gt;</span>
+        <span class="xml-tag">&lt;strike&gt;</span><span class="xml-tag">&lt;rate&gt;</span>1.0800<span class="xml-tag">&lt;/rate&gt;</span><span class="xml-tag">&lt;strikeQuoteBasis&gt;</span>CallCurrencyPerPutCurrency<span class="xml-tag">&lt;/strikeQuoteBasis&gt;</span><span class="xml-tag">&lt;/strike&gt;</span>
+        <span class="xml-tag">&lt;premium&gt;</span>
+          <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;paymentDate&gt;</span><span class="xml-tag">&lt;adjustableDate&gt;</span><span class="xml-tag">&lt;unadjustedDate&gt;</span>2026-12-28<span class="xml-tag">&lt;/unadjustedDate&gt;</span><span class="xml-tag">&lt;dateAdjustments&gt;</span><span class="xml-tag">&lt;businessDayConvention&gt;</span>NONE<span class="xml-tag">&lt;/businessDayConvention&gt;</span><span class="xml-tag">&lt;/dateAdjustments&gt;</span><span class="xml-tag">&lt;/adjustableDate&gt;</span><span class="xml-tag">&lt;/paymentDate&gt;</span>
+          <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>95000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;/premium&gt;</span>
+      <span class="xml-tag">&lt;/fxOption&gt;</span>
+      <span class="xml-tag">&lt;fxOption</span> <span class="xml-attr">id</span>=<span class="xml-val">"optCall"</span><span class="xml-tag">&gt;</span>
+        <span class="xml-tag">&lt;buyerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;sellerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;europeanExercise&gt;</span>
+          <span class="xml-tag">&lt;expiryDate&gt;</span>2027-01-25<span class="xml-tag">&lt;/expiryDate&gt;</span>
+          <span class="xml-tag">&lt;expiryTime&gt;</span><span class="xml-tag">&lt;hourMinuteTime&gt;</span>10:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>USNY<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/expiryTime&gt;</span>
+          <span class="xml-tag">&lt;cutName&gt;</span>NewYork<span class="xml-tag">&lt;/cutName&gt;</span>
+          <span class="xml-tag">&lt;valueDate&gt;</span>2027-01-27<span class="xml-tag">&lt;/valueDate&gt;</span>
+        <span class="xml-tag">&lt;/europeanExercise&gt;</span>
+        <span class="xml-tag">&lt;putCurrencyAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10800000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/putCurrencyAmount&gt;</span>
+        <span class="xml-tag">&lt;callCurrencyAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>EUR<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/callCurrencyAmount&gt;</span>
+        <span class="xml-tag">&lt;strike&gt;</span><span class="xml-tag">&lt;rate&gt;</span>1.0800<span class="xml-tag">&lt;/rate&gt;</span><span class="xml-tag">&lt;strikeQuoteBasis&gt;</span>PutCurrencyPerCallCurrency<span class="xml-tag">&lt;/strikeQuoteBasis&gt;</span><span class="xml-tag">&lt;/strike&gt;</span>
+        <span class="xml-tag">&lt;premium&gt;</span>
+          <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;paymentDate&gt;</span><span class="xml-tag">&lt;adjustableDate&gt;</span><span class="xml-tag">&lt;unadjustedDate&gt;</span>2026-12-28<span class="xml-tag">&lt;/unadjustedDate&gt;</span><span class="xml-tag">&lt;dateAdjustments&gt;</span><span class="xml-tag">&lt;businessDayConvention&gt;</span>NONE<span class="xml-tag">&lt;/businessDayConvention&gt;</span><span class="xml-tag">&lt;/dateAdjustments&gt;</span><span class="xml-tag">&lt;/adjustableDate&gt;</span><span class="xml-tag">&lt;/paymentDate&gt;</span>
+          <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>95000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;/premium&gt;</span>
+      <span class="xml-tag">&lt;/fxOption&gt;</span>
+    <span class="xml-tag">&lt;/strategy&gt;</span>
+  <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>213800QILIUD4ROSUO03<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+
+      <h3>3.4 完全 XML 例 3B: Option ＋ Spot Delta Hedge（<code>tradePackage</code>、デスク分離 Booking 例）</h3>
+      <p>
+        公式サンプル <code>pkg-ex01-pkge-execution-notification.xml</code> の <code>tradePackage</code> 構造を FX Option（Option Book）＋ Spot Delta Hedge（Spot Book）に適用した XSD 検証済みの <code>executionNotification</code> 例です。各 <code>&lt;trade&gt;</code> が独立した <code>partyTradeIdentifier</code> と <code>account</code> を持ちつつ、<code>packageHeader</code> で同一パッケージ注文として束ねています。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 3B: FX Option ＋ Spot Delta Hedge（tradePackage、executionNotification）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+<pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionNotification</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>EXN-20261224-PKG01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2026-12-24T10:45:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>PKG-DH-001<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;tradePackage&gt;</span>
+    <span class="xml-tag">&lt;packageHeader&gt;</span>
+      <span class="xml-tag">&lt;packageIdentifier&gt;</span>
+        <span class="xml-tag">&lt;issuer</span> <span class="xml-attr">issuerIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/issuer-identifier"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/issuer&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/package-id"</span><span class="xml-tag">&gt;</span>PKG-20261224-001<span class="xml-tag">&lt;/tradeId&gt;</span>
+      <span class="xml-tag">&lt;/packageIdentifier&gt;</span>
+      <span class="xml-tag">&lt;packageType&gt;</span>DeltaNeutral<span class="xml-tag">&lt;/packageType&gt;</span>
+      <span class="xml-tag">&lt;size&gt;</span>2<span class="xml-tag">&lt;/size&gt;</span>
+    <span class="xml-tag">&lt;/packageHeader&gt;</span>
+    <span class="xml-tag">&lt;trade&gt;</span>
+      <span class="xml-tag">&lt;tradeHeader&gt;</span>
+        <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+          <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>FXOPT-20261224-101<span class="xml-tag">&lt;/tradeId&gt;</span>
+        <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyTradeInformation&gt;</span>
+          <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;accountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"optBook"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;trader&gt;</span>T.SATO<span class="xml-tag">&lt;/trader&gt;</span>
+        <span class="xml-tag">&lt;/partyTradeInformation&gt;</span>
+        <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/tradeDate&gt;</span>
+      <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;fxOption&gt;</span>
+        <span class="xml-tag">&lt;buyerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;sellerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;sellerAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"optBook"</span> <span class="xml-tag">/&gt;</span>
+        <span class="xml-tag">&lt;europeanExercise&gt;</span>
+          <span class="xml-tag">&lt;expiryDate&gt;</span>2027-06-24<span class="xml-tag">&lt;/expiryDate&gt;</span>
+          <span class="xml-tag">&lt;expiryTime&gt;</span><span class="xml-tag">&lt;hourMinuteTime&gt;</span>10:00:00<span class="xml-tag">&lt;/hourMinuteTime&gt;</span><span class="xml-tag">&lt;businessCenter&gt;</span>USNY<span class="xml-tag">&lt;/businessCenter&gt;</span><span class="xml-tag">&lt;/expiryTime&gt;</span>
+          <span class="xml-tag">&lt;cutName&gt;</span>NewYork<span class="xml-tag">&lt;/cutName&gt;</span>
+          <span class="xml-tag">&lt;valueDate&gt;</span>2027-06-28<span class="xml-tag">&lt;/valueDate&gt;</span>
+        <span class="xml-tag">&lt;/europeanExercise&gt;</span>
+        <span class="xml-tag">&lt;putCurrencyAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>1500000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/putCurrencyAmount&gt;</span>
+        <span class="xml-tag">&lt;callCurrencyAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/callCurrencyAmount&gt;</span>
+        <span class="xml-tag">&lt;strike&gt;</span><span class="xml-tag">&lt;rate&gt;</span>150.00<span class="xml-tag">&lt;/rate&gt;</span><span class="xml-tag">&lt;strikeQuoteBasis&gt;</span>PutCurrencyPerCallCurrency<span class="xml-tag">&lt;/strikeQuoteBasis&gt;</span><span class="xml-tag">&lt;/strike&gt;</span>
+        <span class="xml-tag">&lt;premium&gt;</span>
+          <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;paymentDate&gt;</span><span class="xml-tag">&lt;adjustableDate&gt;</span><span class="xml-tag">&lt;unadjustedDate&gt;</span>2026-12-28<span class="xml-tag">&lt;/unadjustedDate&gt;</span><span class="xml-tag">&lt;dateAdjustments&gt;</span><span class="xml-tag">&lt;businessDayConvention&gt;</span>NONE<span class="xml-tag">&lt;/businessDayConvention&gt;</span><span class="xml-tag">&lt;/dateAdjustments&gt;</span><span class="xml-tag">&lt;/adjustableDate&gt;</span><span class="xml-tag">&lt;/paymentDate&gt;</span>
+          <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>240000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;/premium&gt;</span>
+      <span class="xml-tag">&lt;/fxOption&gt;</span>
+    <span class="xml-tag">&lt;/trade&gt;</span>
+    <span class="xml-tag">&lt;trade&gt;</span>
+      <span class="xml-tag">&lt;tradeHeader&gt;</span>
+        <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+          <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fx/trade-id"</span><span class="xml-tag">&gt;</span>FXSPT-20261224-102<span class="xml-tag">&lt;/tradeId&gt;</span>
+        <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyTradeInformation&gt;</span>
+          <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;accountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"spotBook"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;trader&gt;</span>K.TANAKA<span class="xml-tag">&lt;/trader&gt;</span>
+        <span class="xml-tag">&lt;/partyTradeInformation&gt;</span>
+        <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/tradeDate&gt;</span>
+      <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+        <span class="xml-tag">&lt;productType&gt;</span>SpotHedge<span class="xml-tag">&lt;/productType&gt;</span>
+        <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+          <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;receiverAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"spotBook"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>5000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+          <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;payerAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"spotBook"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>750000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;valueDate&gt;</span>2026-12-28<span class="xml-tag">&lt;/valueDate&gt;</span>
+        <span class="xml-tag">&lt;exchangeRate&gt;</span>
+          <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+            <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span>
+            <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+          <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;rate&gt;</span>150.00<span class="xml-tag">&lt;/rate&gt;</span>
+        <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+      <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+    <span class="xml-tag">&lt;/trade&gt;</span>
+  <span class="xml-tag">&lt;/tradePackage&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>213800QILIUD4ROSUO03<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;account</span> <span class="xml-attr">id</span>=<span class="xml-val">"optBook"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;accountId&gt;</span>BK-FXOPT-TYO<span class="xml-tag">&lt;/accountId&gt;</span><span class="xml-tag">&lt;servicingParty</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;/account&gt;</span>
+  <span class="xml-tag">&lt;account</span> <span class="xml-attr">id</span>=<span class="xml-val">"spotBook"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;accountId&gt;</span>BK-FXSPT-TYO<span class="xml-tag">&lt;/accountId&gt;</span><span class="xml-tag">&lt;servicingParty</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;/account&gt;</span>
+<span class="xml-tag">&lt;/executionNotification&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. FX Option 固有の業務ルールと XSD 検証の境界</h2>
+      <p>
+        ワークスペースの <code>validation/invalid-testcases/</code> に収録された FX オプション関連の違反テストケースは、いずれも <strong>XSD 1.0 検証（<code>fpml-main-5-12.xsd</code>）単体は通過する</strong>クロス要素業務ルールです。Booking システムの受信バリデーション設計では、以下の境界を明確に切り分ける必要があります。
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ルール / 論点</th>
+              <th>検証内容（公式テストケース根拠）</th>
+              <th>XSD 単体</th>
+              <th>必要な検証層</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Exercise と条件のペア不整合</strong></td>
+              <td><code>fxDigitalOption</code> で <code>americanExercise</code> の直後に <code>trigger</code> を置く、または <code>europeanExercise</code> に <code>touch</code> を置く</td>
+              <td><span class="tag-no">XSD エラー</span></td>
+              <td>XSD（<code>FxDigitalOption</code> の <code>xsd:choice</code> で検出）</td>
+            </tr>
+            <tr>
+              <td><strong><code>fx-22</code> / <code>fx-45</code></strong></td>
+              <td><code>buyerPartyReference/@href</code> ＝ <code>premium/payerPartyReference/@href</code>、かつ <code>sellerPartyReference/@href</code> ＝ <code>premium/receiverPartyReference/@href</code>（<code>invalid-fx-22-01</code>〜<code>03</code>、<code>invalid-fx-45-01</code>）</td>
+              <td><span class="tag-yes">通過</span></td>
+              <td>Schematron / アプリ層</td>
+            </tr>
+            <tr>
+              <td><strong><code>fx-23</code></strong></td>
+              <td><code>fxOption</code> で <code>putCurrencyAmount/currency</code> &ne; <code>callCurrencyAmount/currency</code>（同一通貨重複禁止、<code>invalid-fx-23-01</code>・<code>02</code>）</td>
+              <td><span class="tag-yes">通過</span></td>
+              <td>Schematron / アプリ層</td>
+            </tr>
+            <tr>
+              <td><strong><code>fx-36</code> / <code>fx-52</code> / <code>fx-38</code> / <code>fx-53</code></strong></td>
+              <td><code>fxOption</code> および <code>fxDigitalOption</code> の <code>expiryDate</code> は <code>tradeHeader/tradeDate</code> より後であること（<code>invalid-fx-36</code> / <code>52</code> / <code>38</code> / <code>53</code>）</td>
+              <td><span class="tag-yes">通過</span></td>
+              <td>Schematron / アプリ層</td>
+            </tr>
+            <tr>
+              <td><strong><code>fx-14</code> / <code>fx-8</code></strong></td>
+              <td><code>barrier</code>（<code>fx-14</code>）および <code>touch</code>（<code>fx-8</code>）で <code>observationStartDate</code> &lt; <code>observationEndDate</code>（<code>invalid-fx-14-01</code>、<code>invalid-fx-8-01</code>〜<code>04</code>）</td>
+              <td><span class="tag-yes">通過</span></td>
+              <td>Schematron / アプリ層</td>
+            </tr>
+            <tr>
+              <td><strong>実務上の追加チェック</strong></td>
+              <td>① Put/Call 金額と <code>strike</code>（<code>strikeQuoteBasis</code>）の算術整合、② <code>cutName</code> 単独使用の禁止（<code>expiryTime</code> 併記必須）、③ <code>strategyComponentIdentifier/componentReference/@href</code> が実在する子商品要素を指す型安全チェック</td>
+              <td><span class="tag-yes">通過</span></td>
+              <td>アプリ層バリデーション</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-label="インタラクティブ演習">
+      <h2>5. インタラクティブ演習（全 5 問：うち Q1 は L06 復習）</h2>
+      <div class="quiz-toolbar">
+        <span id="quiz-score-text" class="quiz-score">進捗: 0 / 5 問回答済み（正解: 0 / 5）</span>
+        <button type="button" id="quiz-reset-all" class="btn btn-secondary">全問リセット</button>
+      </div>
+
+      <!-- Q1: Spaced Retrieval from L06 (Correct: B) -->
+      <article class="quiz-card" data-quiz-id="l07-q1" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q1</span>
+          <span class="quiz-type-tag">復習問題（L06: FX Swap のレグ別識別子）</span>
+        </div>
+        <p class="quiz-prompt">
+          <code>fxSwap</code> において、Near Leg と Far Leg のそれぞれに <code>tradeHeader</code> で定義した別々の UTI を紐付ける場合、XSD（<code>FxSwapLeg</code>）に準拠する正しい設計はどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>FxSwapLeg</code>（<code>fpml-fx-5-12.xsd:1170</code>）では、<code>tradeIdentifierReference</code> は <code>FxCoreDetails.model</code> より先頭（<code>exchangedCurrency1</code> の前）に配置する必要があります。">
+            <span class="quiz-option-label">A</span>
+            <span>各レグ末尾の <code>exchangeRate</code> の後に <code>tradeIdentifierReference</code> を置き、各レグ UTI を参照する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>FxSwapLeg</code>（<code>fpml-fx-5-12.xsd:1170</code>）は <code>tradeIdentifierReference</code>（0..&infin;）を先頭に定義しているため、<code>exchangedCurrency1</code> より前で <code>tradeHeader/partyTradeIdentifier/@id</code> を <code>href</code> 参照するのが正確です。">
+            <span class="quiz-option-label">B</span>
+            <span>各レグ先頭の <code>exchangedCurrency1</code> の前に <code>tradeIdentifierReference</code> を置き、各レグ UTI を参照する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>fxSwap</code> 要素は <code>strategyComponentIdentifier</code> を持ちません（これは <code>Strategy</code> 型の要素です）。<code>fxSwap</code> では各レグ内の <code>tradeIdentifierReference</code> を使用します。">
+            <span class="quiz-option-label">C</span>
+            <span><code>fxSwap</code> 先頭の <code>nearLeg</code> の前に <code>strategyComponentIdentifier</code> を置き、各レグ UTI を対応付ける。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>FxSwapLeg</code> 内に <code>partyTradeIdentifier</code> の実体を直接配置するスキーマ定義はありません。識別子実体は <code>tradeHeader</code> に集約します。">
+            <span class="quiz-option-label">D</span>
+            <span>各レグ先頭の <code>exchangedCurrency1</code> の前に <code>partyTradeIdentifier</code> を置き、<code>tradeHeader</code> 側を省く。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q2: Put/Call 2-Currency Mapping & strikeQuoteBasis (Correct: D) -->
+      <article class="quiz-card" data-quiz-id="l07-q2" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q2</span>
+          <span class="quiz-type-tag">マッピング判断（Put/Call 2 通貨金額と Strike）</span>
+        </div>
+        <p class="quiz-prompt">
+          当行（<code>buyerPartyReference</code>）が顧客（<code>sellerPartyReference</code>）から「EUR 10,000,000 を 1.0800 で<strong>売る</strong>権利（EUR Put / USD Call、対価 USD 10,800,000）」を購入した。この <code>fxOption</code> における <code>putCurrencyAmount</code>・<code>callCurrencyAmount</code>・<code>strike</code> の正しい組み合わせはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="Buyer が売る権利を持つ通貨は EUR なので <code>putCurrencyAmount</code> は EUR、買う権利を持つ通貨は USD なので <code>callCurrencyAmount</code> は USD になります。通貨が逆転しています。">
+            <span class="quiz-option-label">A</span>
+            <span>Put: USD 10,800,000 ／ Call: EUR 10,000,000 ／ <code>rate</code>: 1.0800 ／ <code>PutCurrencyPerCallCurrency</code></span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="Put 通貨（EUR）と Call 通貨（USD）は逆転しており、さらに <code>CallCurrencyPerPutCurrency</code> と 1.0800 の組み合わせでは EUR/USD の単位とも不整合になります。">
+            <span class="quiz-option-label">B</span>
+            <span>Put: USD 10,800,000 ／ Call: EUR 10,000,000 ／ <code>rate</code>: 1.0800 ／ <code>CallCurrencyPerPutCurrency</code></span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="Put 通貨は EUR、Call 通貨は USD で正しいですが、レート 1.0800 は「1 EUR（Put 通貨）あたりの USD（Call 通貨）」なので <code>CallCurrencyPerPutCurrency</code> を指定します。">
+            <span class="quiz-option-label">C</span>
+            <span>Put: EUR 10,000,000 ／ Call: USD 10,800,000 ／ <code>rate</code>: 1.0800 ／ <code>PutCurrencyPerCallCurrency</code></span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="Buyer が売る権利は EUR 10,000,000（<code>putCurrencyAmount</code>）、買う権利は USD 10,800,000（<code>callCurrencyAmount</code>）です。1.0800 は 1 EUR（Put）あたりの USD（Call）なので <code>CallCurrencyPerPutCurrency</code>（Call = Put &times; 1.0800）が整合します。">
+            <span class="quiz-option-label">D</span>
+            <span>Put: EUR 10,000,000 ／ Call: USD 10,800,000 ／ <code>rate</code>: 1.0800 ／ <code>CallCurrencyPerPutCurrency</code></span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q3: XML Review - FxDigitalOption choice violation (Correct: A) -->
+      <article class="quiz-card" data-quiz-id="l07-q3" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q3</span>
+          <span class="quiz-type-tag">XML レビュー（XSD 構造違反の検出）</span>
+        </div>
+        <p class="quiz-prompt">
+          次の <code>fxDigitalOption</code> 抜粋を <code>fpml-main-5-12.xsd</code> で検証すると XSD エラーが発生する。最も直接的な原因はどれか。
+        </p>
+        <div class="code-block">
+          <div class="code-header">
+            <span>レビュー対象スニペット（fxDigitalOption）</span>
+            <span class="code-status-err">XSD Invalid</span>
+          </div>
+<pre><code><span class="xml-tag">&lt;fxDigitalOption&gt;</span>
+  <span class="xml-tag">&lt;buyerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+  <span class="xml-tag">&lt;sellerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+  <span class="xml-tag">&lt;americanExercise&gt;</span>
+    <span class="xml-tag">&lt;commencementDate&gt;</span><span class="xml-tag">&lt;adjustableDate&gt;</span><span class="xml-tag">&lt;unadjustedDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/unadjustedDate&gt;</span><span class="xml-tag">&lt;dateAdjustments&gt;</span><span class="xml-tag">&lt;businessDayConvention&gt;</span>NONE<span class="xml-tag">&lt;/businessDayConvention&gt;</span><span class="xml-tag">&lt;/dateAdjustments&gt;</span><span class="xml-tag">&lt;/adjustableDate&gt;</span><span class="xml-tag">&lt;/commencementDate&gt;</span>
+    <span class="xml-tag">&lt;expiryDate&gt;</span>2027-01-25<span class="xml-tag">&lt;/expiryDate&gt;</span>
+    <span class="xml-tag">&lt;latestValueDate&gt;</span>2027-01-27<span class="xml-tag">&lt;/latestValueDate&gt;</span>
+  <span class="xml-tag">&lt;/americanExercise&gt;</span>
+  <span class="xml-tag">&lt;trigger&gt;</span>
+    <span class="xml-tag">&lt;triggerCondition&gt;</span>AtOrAbove<span class="xml-tag">&lt;/triggerCondition&gt;</span>
+    <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span><span class="xml-tag">&lt;currency1&gt;</span>GBP<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>USD<span class="xml-tag">&lt;/currency2&gt;</span><span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span><span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+    <span class="xml-tag">&lt;triggerRate&gt;</span>1.3200<span class="xml-tag">&lt;/triggerRate&gt;</span>
+    <span class="xml-tag">&lt;informationSource&gt;</span><span class="xml-tag">&lt;rateSource&gt;</span>Reuters<span class="xml-tag">&lt;/rateSource&gt;</span><span class="xml-tag">&lt;rateSourcePage&gt;</span>GBP=<span class="xml-tag">&lt;/rateSourcePage&gt;</span><span class="xml-tag">&lt;/informationSource&gt;</span>
+  <span class="xml-tag">&lt;/trigger&gt;</span>
+  <span class="xml-tag">&lt;payout&gt;</span><span class="xml-tag">&lt;currency&gt;</span>GBP<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>1000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;payoutStyle&gt;</span>Deferred<span class="xml-tag">&lt;/payoutStyle&gt;</span><span class="xml-tag">&lt;/payout&gt;</span>
+<span class="xml-tag">&lt;/fxDigitalOption&gt;</span></code></pre>
+        </div>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>FxDigitalOption</code>（<code>fpml-fx-5-12.xsd:361</code>）の <code>xsd:choice</code> は「<code>americanExercise</code>＋<code>touch</code>」か「<code>europeanExercise</code>＋<code>trigger</code>」の 2 択です。<code>americanExercise</code> の直後に <code>trigger</code> は配置できません。">
+            <span class="quiz-option-label">A</span>
+            <span><code>americanExercise</code> の直後には <code>touch</code> が必須であり、<code>trigger</code> を組み合わせることは XSD 上できない。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>FxDigitalOption/premium</code>（<code>fpml-fx-5-12.xsd:418</code>）は <code>minOccurs=&quot;0&quot;</code> の省略可能要素であり、省略しても XSD 検証エラーにはなりません。">
+            <span class="quiz-option-label">B</span>
+            <span><code>fxDigitalOption</code> では <code>payout</code> の後に <code>premium</code> が必須要素となっており、省略すると XSD エラーになる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>FxDigitalAmericanExercise</code>（<code>fpml-fx-5-12.xsd:325</code>）では <code>expiryTime</code> と <code>cutName</code> はどちらも <code>minOccurs=&quot;0&quot;</code> で省略可能です。">
+            <span class="quiz-option-label">C</span>
+            <span><code>americanExercise</code> 内で <code>expiryTime</code> と <code>cutName</code> の両方が省略されており、必須要素不足で XSD エラーになる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>FxTriggerBase/spotRate</code>（<code>fpml-fx-5-12.xsd:1304</code>）は <code>minOccurs=&quot;0&quot;</code> であり、<code>spotRate</code> を省略しても XSD 検証には違反しません。">
+            <span class="quiz-option-label">D</span>
+            <span><code>trigger</code> 内で <code>triggerRate</code> の直後に必須である <code>spotRate</code> が欠落しているため、XSD エラーになる。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q4: Strategy vs TradePackage Booking Design (Correct: C) -->
+      <article class="quiz-card" data-quiz-id="l07-q4" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q4</span>
+          <span class="quiz-type-tag">Booking 設計判断（strategy vs tradePackage）</span>
+        </div>
+        <p class="quiz-prompt">
+          6M 満期の USD/JPY FX Option（Option Desk の Book 計上・規制報告対象）と、T+2 決済の Spot Delta Hedge（Spot Desk の Book 計上・規制報告対象外）を顧客と同時執行した。両者の Booking 帰属と独立した満期・期中イベント管理を両立する FpML 5.12 設計として最も適切なのはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>fxOption</code> のスキーマには子要素として <code>fxSingleLeg</code> を直接入れ子にする定義が存在せず、XSD 検証エラーになります。">
+            <span class="quiz-option-label">A</span>
+            <span>1 つの <code>fxOption</code> の末尾へ <code>fxSingleLeg</code> を子要素として直接ネストし、同一取引内で 2 商品を管理する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>fxSwap</code> の <code>nearLeg</code> / <code>farLeg</code> はいずれも <code>FxSwapLeg</code> 型（通貨交換レグ）専用であり、オプション（<code>fxOption</code>）を収容することはできません。">
+            <span class="quiz-option-label">B</span>
+            <span><code>fxSwap</code> を使い、<code>nearLeg</code> に Spot Delta Hedge、<code>farLeg</code> に FX Option を配置してレグ別に管理する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true" data-explanation="<code>tradePackage</code>（<code>fpml-business-events-5-12.xsd:1163</code>）なら <code>packageHeader</code> で同時執行の関連を保ちつつ、各 <code>&lt;trade&gt;</code> が独立した <code>tradeHeader</code>・Book・Desk・ライフサイクルを持てます。">
+            <span class="quiz-option-label">C</span>
+            <span><code>tradePackage</code> を使い、<code>packageHeader</code> で束ねつつ Option と Spot を独立した 2 つの <code>&lt;trade&gt;</code> で管理する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false" data-explanation="<code>strategy</code> でも <code>fxOption</code> と <code>fxSingleLeg</code> を同居させること自体は可能（<code>fx-ex24</code>）ですが、<code>tradeHeader</code> が単一のため Desk / Book 分離や Spot 単独満期の管理に不向きです。">
+            <span class="quiz-option-label">D</span>
+            <span>単一 <code>&lt;trade&gt;</code> 内の <code>strategy</code> に収め、各子商品の内部に独立した <code>&lt;tradeHeader&gt;</code> を個別に配置して管理する。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q5: XML Builder Exercise -->
+      <article class="quiz-card" data-quiz-id="l07-q5" data-quiz-type="builder"
+        data-explanation-correct="5 つのスロットすべてが <code>FxOption</code>（<code>fpml-fx-5-12.xsd:761</code>）・<code>FxBarrierFeature</code>（<code>:254</code>）・<code>Strategy</code>（<code>fpml-doc-5-12.xsd:1389</code>）・<code>StrategyComponentIdentification</code>（<code>:1411</code>）の定義に適合しています。NDO の要素名（<code>cashSettlement</code>）や <code>Knockout</code> の大文字小文字、<code>strategyComponentIdentifier</code> の参照要素名を正確に組み立てられました。"
+        data-explanation-incorrect="<code>FxBarrierTypeEnum</code> の正確な綴り（<code>Knockout</code>）、NDO の決済要素名（NDF の <code>nonDeliverableSettlement</code> との違い）、および <code>StrategyComponentIdentification</code> 内の 2 つの参照要素名（<code>tradeIdentifierReference</code>、<code>componentReference</code>）を第 1〜3 節と照合して確認してください。">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q5</span>
+          <span class="quiz-type-tag">XML 組み立て演習</span>
+        </div>
+        <p class="quiz-prompt">
+          Part A（Knock-Out バリア付き NDO の <code>fxOption</code> 抜粋：空欄 1〜3）と、Part B（<code>strategy</code> 内のコンポーネント別 UTI 紐付け：空欄 4〜5）を完成させてください。
+        </p>
+
+        <div class="builder-xml">
+          &lt;!-- Part A: Knock-Out バリア付き NDO（USD Call / KRW Put, Strike=1450 KRW per USD）--&gt;<br>
+          &lt;fxOption&gt;<br>
+          &nbsp;&nbsp;&lt;!-- buyerPartyReference, sellerPartyReference, europeanExercise, putCurrencyAmount(KRW), callCurrencyAmount(USD) --&gt;<br>
+          &nbsp;&nbsp;&lt;strike&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;rate&gt;1450.00&lt;/rate&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;strikeQuoteBasis&gt;<select class="builder-select" data-answer="PutCurrencyPerCallCurrency" data-slot-label="空欄1 (strikeQuoteBasis)" aria-label="空欄1 strikeQuoteBasis"><option value="">-- 選択 --</option><option value="Currency2PerCurrency1">Currency2PerCurrency1</option><option value="PutCurrencyPerCallCurrency">PutCurrencyPerCallCurrency</option><option value="CallCurrencyPerPutCurrency">CallCurrencyPerPutCurrency</option></select>&lt;/strikeQuoteBasis&gt;<br>
+          &nbsp;&nbsp;&lt;/strike&gt;<br>
+          &nbsp;&nbsp;&lt;features&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;barrier&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;barrierType&gt;<select class="builder-select" data-answer="Knockout" data-slot-label="空欄2 (barrierType 列挙値)" aria-label="空欄2 barrierType 列挙値"><option value="">-- 選択 --</option><option value="KnockOut">KnockOut</option><option value="Knockout">Knockout</option><option value="Touch">Touch</option></select>&lt;/barrierType&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;direction&gt;Up&lt;/direction&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;!-- quotedCurrencyPair, triggerRate, informationSource --&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;/barrier&gt;<br>
+          &nbsp;&nbsp;&lt;/features&gt;<br>
+          &nbsp;&nbsp;&lt;<select class="builder-select" data-answer="cashSettlement" data-slot-label="空欄3 (NDO 現金決済要素名)" aria-label="空欄3 NDO 現金決済要素名"><option value="">-- 選択 --</option><option value="nonDeliverableSettlement">nonDeliverableSettlement</option><option value="cashSettlement">cashSettlement</option><option value="payout">payout</option></select>&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;settlementCurrency&gt;USD&lt;/settlementCurrency&gt;<br>
+          &nbsp;&nbsp;&lt;/...&gt;<br>
+          &lt;/fxOption&gt;<br>
+          <br>
+          &lt;!-- Part B: strategy 内の構成商品 optPut に tradeHeader の opt1Uti を紐付ける --&gt;<br>
+          &lt;strategy&gt;<br>
+          &nbsp;&nbsp;&lt;strategyComponentIdentifier&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="tradeIdentifierReference" data-slot-label="空欄4 (識別子参照要素)" aria-label="空欄4 識別子参照要素"><option value="">-- 選択 --</option><option value="tradeIdentifierReference">tradeIdentifierReference</option><option value="partyTradeIdentifierReference">partyTradeIdentifierReference</option><option value="tradeIdReference">tradeIdReference</option></select> href="opt1Uti" /&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="componentReference" data-slot-label="空欄5 (構成商品参照要素)" aria-label="空欄5 構成商品参照要素"><option value="">-- 選択 --</option><option value="productReference">productReference</option><option value="optionReference">optionReference</option><option value="componentReference">componentReference</option></select> href="optPut" /&gt;<br>
+          &nbsp;&nbsp;&lt;/strategyComponentIdentifier&gt;<br>
+          &nbsp;&nbsp;&lt;fxOption id="optPut"&gt;&lt;!-- ... --&gt;&lt;/fxOption&gt;<br>
+          &lt;/strategy&gt;
+        </div>
+
+        <div class="builder-actions">
+          <button type="button" class="btn btn-primary builder-check">解答を判定する</button>
+          <button type="button" class="btn btn-secondary builder-reset">やり直す</button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+    </section>
+
+    <section class="source-box" aria-label="推奨一次ソース">
+      <h2>推奨一次ソース（確認先）</h2>
+      <ul>
+        <li><strong>ワークスペース XSD（一次根拠）</strong>:
+          <code>confirmation-5-12_xml/confirmation/fpml-fx-5-12.xsd</code>（<code>CutName</code> :46、<code>FxAmericanExercise</code> :151、<code>FxAsianFeature</code> :167、<code>FxBarrierFeature</code> :254、<code>FxDigitalAmericanExercise</code> :325、<code>FxDigitalOption</code> :361、<code>FxEuropeanExercise</code> :498、<code>FxMultipleExercise</code> :744、<code>FxOption</code> :761、<code>FxOptionFeatures</code> :851、<code>FxOptionPayout</code> :863、<code>FxOptionPremium</code> :884、<code>FxStrikePrice</code> :1132、<code>FxTouch</code> :1197、<code>FxTrigger</code> :1267、<code>PremiumQuote</code> :1354、<code>fxDigitalOption</code> :1450、<code>fxOption</code> :1465）、
+          <code>fpml-doc-5-12.xsd</code>（<code>PackageInformation</code> :647、<code>PackageSummary</code> :699、<code>Strategy</code> :1389、<code>StrategyComponentIdentification</code> :1411、<code>strategy</code> :1865）、
+          <code>fpml-business-events-5-12.xsd</code>（<code>PackageHeader</code> :880、<code>TradePackage</code> :1163、<code>TradingEventsBase.model</code> :1536）、
+          <code>fpml-option-shared-5-12.xsd</code>（<code>Option</code> :406）、
+          <code>fpml-shared-5-12.xsd</code>（<code>ExerciseProcedure</code> :1521、<code>FxCashSettlement</code> :1763、<code>NonNegativePayment</code> :2500、<code>ProductReference</code> :3248）、
+          <code>fpml-enum-5-12.xsd</code>（<code>FxBarrierDirectionEnum</code> :1956、<code>FxBarrierTypeEnum</code> :2007、<code>PayoutEnum</code> :3075、<code>PremiumQuoteBasisEnum</code> :3193、<code>PutCallEnum</code> :3269、<code>StrikeQuoteBasisEnum</code> :4109、<code>TriggerConditionEnum</code> :4217、<code>TouchConditionEnum</code> :4293）。</li>
+        <li><strong>ワークスペース公式サンプル XML</strong>:
+          <code>confirmation-5-12_xml/confirmation/products/fx-derivatives/fx-ex09-euro-opt.xml</code>（European Vanilla）、
+          <code>fx-ex10-amer-opt.xml</code>（American Vanilla）、
+          <code>fx-ex11-non-deliverable-option.xml</code>（NDO）、
+          <code>fx-ex12-fx-barrier-option.xml</code>（Single Knock-In Barrier）、
+          <code>fx-ex13-fx-dbl-barrier-option.xml</code>（Double Knock-Out Barrier）、
+          <code>fx-ex14-euro-digital-option.xml</code>（European Digital）、
+          <code>fx-ex16-one-touch-option.xml</code>（American One-Touch）、
+          <code>fx-ex23-straddle.xml</code>（Straddle <code>strategy</code>）、
+          <code>fx-ex24-delta-hedge.xml</code>（Delta Hedge <code>strategy</code>）、
+          <code>fx-ex25-option-strategyComponentIdentifier.xml</code>（構成要素別 USI/UTI 紐付け）、
+          <code>business-processes/packages/pkg-ex01-pkge-execution-notification.xml</code>（<code>tradePackage</code>）。</li>
+        <li><strong>違反ルール参照用テストケース（正当例としては引用不可）</strong>:
+          <code>validation/invalid-testcases/invalid-fx-8-01.xml</code>〜<code>04.xml</code>（<code>fx-8</code>）、
+          <code>invalid-fx-14-01.xml</code>〜<code>02.xml</code>（<code>fx-14</code>）、
+          <code>invalid-fx-22-01.xml</code>〜<code>03.xml</code>（<code>fx-22</code>）、
+          <code>invalid-fx-23-01.xml</code>〜<code>02.xml</code>（<code>fx-23</code>）、
+          <code>invalid-fx-36-01.xml</code> / <code>invalid-fx-38-01.xml</code> / <code>invalid-fx-52-01.xml</code> / <code>invalid-fx-53-01.xml</code>（満期日と約定日）、
+          <code>invalid-fx-45-01.xml</code>（<code>fx-45</code>）。</li>
+        <li><strong>関連リファレンス</strong>:
+          <a href="../reference/glossary.html">用語・XSD グロッサリ（L07 更新済み）</a> /
+          <a href="../reference/fx-xml-patterns.html">FX 最小有効 XML テンプレート集（P13〜P15 追記済み）</a> /
+          <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス（Module 2 完了時点更新）</a></li>
+      </ul>
+    </section>
+
+    <section class="followup-box" aria-label="質問の案内">
+      <h2>疑問点があればエージェントに質問してください</h2>
+      <p>
+        「Barrier Option のリベートを <code>strategy</code> 内に <code>fxOption</code>＋<code>fxDigitalOption</code> で組む具体 XML」「American Option の <code>multipleExercise</code> や Window Barrier（部分期間観測）の記述」「自社の複合オプション注文（Collar / Risk Reversal / Delta Hedge）を <code>strategy</code> と <code>tradePackage</code> のどちらで受けるべきか」など、気になる点があればそのままチャットで質問してください。これで Module 2（新規約定表現）が一巡し、次は Module 3 の L08（訂正・取消・バージョン管理の設計）へ進みます。
+      </p>
+    </section>
+
+    <footer class="lesson-footer">
+      <div class="lesson-pager">
+        <a href="0006-fx-swap-and-multiple-identifiers.html">&larr; 前へ: L06 FX Swap と複数識別子管理</a>
+        <span>次へ: L08 訂正・取消・バージョン管理の設計（準備予定）</span>
+      </div>
+      <div class="site-disclaimer">
+        <p><strong>免責事項 (Disclaimer)</strong>: 本ドキュメントは個人の学習・研究目的でAIエージェント（Google Gemini）を用いて生成された私的な資料であり、「現状有姿（AS IS）」で提供されます。作成者は記載内容の正確性・完全性・最新性を保証せず、金融取引・法務・投資等の専門的助言を提供するものではありません。本情報の利用により生じたいかなる損害についても、作成者は一切の責任を負いません。</p>
+      </div>
+    </footer>
+  </main>
+
+  <script src="../assets/quiz.js"></script>
+</body>
+</html>

@@ -165,7 +165,7 @@
       </p>
       <ul>
         <li><strong>単純な <code>xsd:date</code>（調整ルールなし）</strong>: <code>fxSingleLeg</code> / <code>fxSwap</code> の <code>valueDate</code>（および Split Value Date 用の <code>currency1ValueDate</code> / <code>currency2ValueDate</code>、<span class="xsd-ref">fpml-fx-5-12.xsd:1563</span>）や、<code>fxOption</code> の <code>expiryDate</code>・<code>valueDate</code> は <code>xsd:date</code> です。FX Spot / Forward の受渡日は約定時に合意済みの営業日として確定しているため、営業日調整ブロックを持ちません。</li>
-        <li><strong>調整可能日付（<code>AdjustableDate</code> / <code>AdjustableOrRelativeDate</code> / <code>RelativeDateOffset</code>）</strong>: <code>fxOption</code> の <code>americanExercise/commencementDate</code>（<code>fx-ex10-amer-opt.xml</code>）、<code>fxOption/premium/paymentDate</code>（<code>NonNegativePayment</code> &rarr; <code>PaymentBaseExtended</code>、<span class="xsd-ref">fpml-shared-5-12.xsd:2500, 2945</span>）、<code>fxFlexibleForward/settlementDateOffset</code>（<code>fx-ex27-flexible-term-forward.xml</code>）、ポストトレードの <code>payment/paymentDate</code>（<code>Payment</code>、<span class="xsd-ref">:2889</span>）では、営業日慣行・カレンダーまたは相対オフセットで日付を表現します。</li>
+        <li><strong>調整可能日付（<code>AdjustableDate</code> / <code>AdjustableOrRelativeDate</code> / <code>RelativeDateOffset</code>）</strong>: <code>fxOption</code> の <code>americanExercise/commencementDate</code>（<code>fx-ex10-amer-opt.xml</code>）、<code>fxOption/premium/paymentDate</code>（<code>NonNegativePayment</code> / <code>PaymentBaseExtended</code>、<span class="xsd-ref">fpml-shared-5-12.xsd:2500, 2945</span>）、<code>fxFlexibleForward/settlementDateOffset</code>（<code>fx-ex27-flexible-term-forward.xml</code>）、ポストトレードの <code>payment/paymentDate</code>（<code>Payment</code>、<span class="xsd-ref">:2889</span>）では、営業日慣行・カレンダーまたは相対オフセットで日付を表現します。</li>
       </ul>
 
       <h3>2.1 <code>BusinessDayAdjustments</code> と <code>BusinessDayConventionEnum</code></h3>
@@ -221,8 +221,8 @@
       <ul>
         <li><strong><code>businessCenters</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:707</span>）</strong>: 子要素 <code>businessCenter</code>（1..&infin;）に 4 文字の FpML 金融センターコード（例：<code>JPTO</code> 東京、<code>USNY</code> ニューヨーク、<code>GBLO</code> ロンドン、<code>EUTA</code> ユーロ TARGET、<code>SGSI</code> シンガポール、<code>INMU</code> ムンバイ）を列挙します。<code>id</code> 属性を振ることで文書内の他箇所から <code>businessCentersReference</code> で再利用できます。</li>
         <li><strong><code>BusinessCenterTime</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:734</span>）</strong>: <code>hourMinuteTime</code>（<code>hh:mm:00</code> 形式、秒は <code>00</code>）＋ <code>businessCenter</code> でカットオフ時刻や Fixing 時刻を表現します（例：東京カット <code>15:00:00</code> / <code>JPTO</code>、NY カット <code>10:00:00</code> または <code>14:00:00</code> / <code>USNY</code>）。</li>
-        <li><strong><code>RelativeDateOffset</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:3470</span>）</strong>: <code>Offset</code>（<span class="xsd-ref">:2646</span>）&rarr; <code>Period</code>（<span class="xsd-ref">:3037</span>）を継承し、以下の要素順で基準日からの相対日付を定義します。<br>
-        <code>periodMultiplier</code>（整数、負数可）&rarr; <code>period</code>（<code>D</code>/<code>W</code>/<code>M</code>/<code>Y</code>/<code>T</code>）&rarr; <code>dayType</code>（任意、<code>Business</code> / <code>Calendar</code> 等、<span class="xsd-ref">fpml-enum:682</span>）&rarr; <code>businessDayConvention</code>（必須）&rarr; <code>BusinessCentersOrReference.model</code>（任意）&rarr; <code>dateRelativeTo</code>（必須、<code>DateReference</code>）&rarr; <code>adjustedDate</code>（任意）。</li>
+        <li><strong><code>RelativeDateOffset</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:3470</span>）</strong>: <code>Offset</code>（<span class="xsd-ref">:2646</span>、<code>Period</code> <span class="xsd-ref">:3037</span> 継承）を継承し、以下の要素順で基準日からの相対日付を定義します。<br>
+        <code>periodMultiplier</code>（整数、負数可）、<code>period</code>（<code>D</code>/<code>W</code>/<code>M</code>/<code>Y</code>/<code>T</code>）、<code>dayType</code>（任意、<code>Business</code> / <code>Calendar</code> 等、<span class="xsd-ref">fpml-enum:682</span>）、<code>businessDayConvention</code>（必須）、<code>BusinessCentersOrReference.model</code>（任意）、<code>dateRelativeTo</code>（必須、<code>DateReference</code>）、<code>adjustedDate</code>（任意）。</li>
       </ul>
 
       <div class="callout callout-warning">
@@ -374,7 +374,7 @@
           <line x1="616" y1="123" x2="638" y2="123" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arr-pay)"/>
 
           <!-- Footer note -->
-          <text x="24" y="178" font-size="10.5" fill="#475569">後続任意要素: 6. <code>depositoryPartyReference</code> (0..1) &rarr; 7. <code>splitSettlement</code> (0..&infin;、複数口座・受益者への分割決済)</text>
+          <text x="24" y="178" font-size="10.5" fill="#475569">後続任意要素: 6. depositoryPartyReference (0..1)、7. splitSettlement (0..&infin;、複数口座・受益者への分割決済)</text>
         </svg>
         <div class="diagram-caption">図2: <code>SettlementInstruction</code> 内の要素出現順と送金経路チェーン（<code>beneficiary</code> が唯一の必須要素）</div>
       </div>
@@ -389,7 +389,7 @@
           </ol>
           なお違反テストケース <code>invalid-shared-24-01.xml</code> が示す通り、同一 <code>routingIdCodeScheme</code> 内で重複した <code>routingId</code> を並べる記述は XSD 検証を通過しても業務ルール上不正とみなされます。
         </li>
-        <li><strong><code>splitSettlement</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:3947</span>）</strong>: 1 本の決済金額を複数の受取口座へ分割送金する際に使用します（<code>splitSettlementAmount</code> 必須 &rarr; <code>beneficiaryBank</code> 任意 &rarr; <code>beneficiary</code> 必須）。公式サンプル <code>fx-ex06-fx-fwd-w-splits.xml</code> では USD 13M を 3M / 4M / 6M の 3 口座に分割しています（各 <code>splitSettlementAmount</code> の合計が親 <code>paymentAmount</code> と一致するかは XSD では検査されず業務ルール層で検査します）。</li>
+        <li><strong><code>splitSettlement</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:3947</span>）</strong>: 1 本の決済金額を複数の受取口座へ分割送金する際に使用します（<code>splitSettlementAmount</code> 必須、<code>beneficiaryBank</code> 任意、<code>beneficiary</code> 必須の順）。公式サンプル <code>fx-ex06-fx-fwd-w-splits.xml</code> では USD 13M を 3M / 4M / 6M の 3 口座に分割しています（各 <code>splitSettlementAmount</code> の合計が親 <code>paymentAmount</code> と一致するかは XSD では検査されず業務ルール層で検査します）。</li>
         <li><strong><code>executionAdvice/paymentDetails</code>（<code>PaymentDetails</code>、<span class="xsd-ref">fpml-shared-5-12.xsd:2993</span>）</strong>: <code>executionAdvice</code> ルート配下に任意配置できる決済詳細コンテナです。<code>paymentReference</code>（<code>href</code> で取引内の <code>exchangedCurrency1</code> や <code>payment</code> の <code>id</code> を指す）＋ <code>grossCashflow</code>（1..&infin;）＋ 任意の <code>settlementInformation</code> により、約定条件本体とバックオフィス向けキャッシュフロー明細・SSI を分離して伝達できます。</li>
       </ul>
 
