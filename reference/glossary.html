@@ -12,7 +12,7 @@
       <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
       <div class="site-nav-links">
         <a href="../lessons/index.html">レッスン一覧</a>
-        <a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">最新: L08</a>
+        <a href="../lessons/0009-amendment-increase-and-termination.html">最新: L09</a>
         <a href="glossary.html" class="active">用語・XSD グロッサリ</a>
         <a href="lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
         <a href="fx-xml-patterns.html">FX XML テンプレート集</a>
@@ -24,7 +24,7 @@
     <header class="lesson-header">
       <div class="lesson-meta">
         <span class="badge badge-ref">Reference 01</span>
-        <span class="badge badge-time">最終更新: L08 時点</span>
+        <span class="badge badge-time">最終更新: L09 時点</span>
       </div>
       <h1>FX / ISDA 業務語 &harr; FpML 5.12 要素・型グロッサリ</h1>
       <p class="lesson-subtitle">レッスンの進行に合わせて追記される、業務概念と FpML 5.12 Confirmation View XSD 定義の対照クイックリファレンス</p>
@@ -480,13 +480,48 @@
             <td>未照合の誤記訂正は同一 <code>correlationId</code>＋<code>isCorrection=true</code>、双方合意の期中条件変更は新規 <code>correlationId</code>＋<code>amendment</code>、相手方・通貨ペア等の根幹誤りは旧取引取消（<code>*Retracted</code> / <code>withdrawal</code>）＋新取引（<code>linkedTrade</code> で旧 ID 参照）で使い分ける。</td>
             <td><a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">L08</a></td>
           </tr>
+          <tr>
+            <td>ポストトレードイベント</td>
+            <td><code>amendment</code><br>(<code>TradeAmendmentContent</code> / <code>ReportingNotionalChange.model</code>)</td>
+            <td><code>fpml-business-events-5-12.xsd:1496</code><br><code>:982, :1817</code></td>
+            <td>双方合意による経済条件変更イベント（<code>requestConfirmation</code>・<code>executionAdvice</code>・<code>executionNotification</code> で送信可）。変更後の完全な <code>trade</code>（スナップショット）が必須であり、<code>tradeDate</code> は当初約定日を維持したまま <code>agreementDate</code>・<code>effectiveDate</code> および省略可の <code>payment</code> を記載する。</td>
+            <td><a href="../lessons/0009-amendment-increase-and-termination.html">L09</a></td>
+          </tr>
+          <tr>
+            <td>ポストトレードイベント</td>
+            <td><code>increase</code> / <code>termination</code><br>(<code>TradeNotionalChange</code> / <code>TradeChangeBase</code>)</td>
+            <td><code>fpml-business-events-5-12.xsd:1497, :1504</code><br><code>:1096, :1001</code></td>
+            <td>想定元本・数量の増額（<code>increase</code>）および部分・全額解約（<code>termination</code>）イベント（<code>requestConfirmation</code>・<code>executionAdvice</code> で送信可、<code>executionNotification</code> は不可）。<code>tradeIdentifier</code> または <code>originalTrade</code>、省略可 <code>resultingTrade</code>、<code>agreementDate</code> / <code>effectiveDate</code>、省略可 <code>payment</code>、<code>sizeChange</code> で構成。全額解約は <code>outstandingNotionalAmount = 0</code> で表す。</td>
+            <td><a href="../lessons/0009-amendment-increase-and-termination.html">L09</a></td>
+          </tr>
+          <tr>
+            <td>解約事由</td>
+            <td><code>terminatingEvent</code><br>(<code>TerminatingEvent</code>)</td>
+            <td><code>fpml-business-events-5-12.xsd:1499</code><br><code>:972</code></td>
+            <td>解約理由（<code>Netting</code>・<code>Exercise</code>・<code>PortfolioCompression</code> 等）を表す省略可要素。<code>PostTradeEventsBase.model</code> 上、<code>termination</code> の子要素ではなく<strong>直前の兄弟要素</strong>として配置する。</td>
+            <td><a href="../lessons/0009-amendment-increase-and-termination.html">L09</a></td>
+          </tr>
+          <tr>
+            <td>元本増減表現</td>
+            <td><code>sizeChange</code> / <code>TradeLegSizeChange</code><br>(vs 非推奨 <code>TradeNotionalChange.model</code>)</td>
+            <td><code>fpml-business-events-5-12.xsd:1105, :1075</code><br><code>:1862, :1890 (deprecated)</code></td>
+            <td><code>TradeNotionalChange</code> 内で現行推奨されるレグ別増減コンテナ（複数可）。FX では 2 通貨（例：USD / JPY）を 2 ブロック並記し、金額はすべて非負（<code>NonNegativeMoney</code>）。<code>notionalReference</code>（<code>IDREF</code>）は同一 XML 内に <code>originalTrade</code> 等の対象 <code>@id</code> がある場合のみ指定する。</td>
+            <td><a href="../lessons/0009-amendment-increase-and-termination.html">L09</a></td>
+          </tr>
+          <tr>
+            <td>イベント決済・内訳</td>
+            <td><code>payment</code> / <code>paymentDetails</code><br>(<code>TradeAlterationPayment.model</code> / <code>Payment</code> / <code>PaymentDetails</code>)</td>
+            <td><code>fpml-business-events-5-12.xsd:1844</code><br><code>fpml-shared-5-12.xsd:2889, :2993</code></td>
+            <td>条件変更フィー（Amendment Fee）や早期解約フィー（Termination / Unwind Fee）を <code>amendment</code>・<code>increase</code>・<code>termination</code> 内に記載する要素。<code>executionAdvice</code> ではルート直下の <code>paymentDetails</code>（<code>paymentReference</code>＋<code>grossCashflow</code>）で内訳キャッシュフローへ展開可能。</td>
+            <td><a href="../lessons/0009-amendment-increase-and-termination.html">L09</a></td>
+          </tr>
         </tbody>
       </table>
     </div>
 
     <footer class="lesson-footer">
       <div class="lesson-pager">
-        <a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">&larr; L08 訂正・取消・バージョン管理 へ戻る</a>
+        <a href="../lessons/0009-amendment-increase-and-termination.html">&larr; L09 条件変更・増額・解約 へ戻る</a>
         <a href="fx-xml-patterns.html">FX XML テンプレート集を見る &rarr;</a>
       </div>
       <div class="site-disclaimer">

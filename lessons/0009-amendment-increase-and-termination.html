@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 09: 条件変更（Amendment）と増額・部分／全額解約 | FpML 5.12 × FX Booking</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+
+<body>
+  <nav class="site-nav" aria-label="サイトナビゲーション">
+    <div class="site-nav-inner">
+      <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
+      <div class="site-nav-links">
+        <a href="index.html">レッスン一覧</a>
+        <a href="0008-correction-retraction-withdrawal-and-versioning.html">L08</a>
+        <a href="0009-amendment-increase-and-termination.html" class="active">L09 条件変更・増額・解約</a>
+        <a href="../reference/glossary.html">用語・XSD グロッサリ</a>
+        <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス</a>
+        <a href="../reference/fx-xml-patterns.html">FX XML テンプレート集</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page-container">
+    <header class="lesson-header">
+      <div class="lesson-meta">
+        <span class="badge badge-module">Module 3: 汎用ポストトレード・ライフサイクルとメッセージ制御</span>
+        <span class="badge badge-time">目安時間: 20〜25分</span>
+      </div>
+      <h1>Lesson 09: 条件変更（Amendment）と増額・部分／全額解約</h1>
+      <p class="lesson-subtitle">
+        <code>amendment</code>・<code>increase</code>・<code>terminatingEvent</code>・<code>termination</code>・<code>sizeChange</code>
+        および <code>payment</code> の XSD 構造を整理し、FX 取引の 2 通貨元本増減・早期解約フィー・スナップショット送信原則を設計する
+      </p>
+    </header>
+
+    <section class="objectives-box" aria-label="到達目標">
+      <h2>このレッスンの到達目標</h2>
+      <ul>
+        <li><code>PostTradeEventsBase.model</code> 内の <code>amendment</code>（<code>TradeAmendmentContent</code>）・<code>increase</code>・<code>terminatingEvent</code>＋<code>termination</code>（<code>TradeNotionalChange</code>）の XSD 構造と、3 大ルートメッセージへの収容可否を説明できる。</li>
+        <li><code>TradeNotionalChange</code> における現行推奨の <code>sizeChange</code>（<code>TradeLegSizeChange</code>）と非推奨の <code>TradeNotionalChange.model</code> の違い、非負金額（<code>NonNegativeMoney</code>）および全額解約（<code>outstandingNotionalAmount = 0</code>）の表現ルールを正確に設計できる。</li>
+        <li>FX 取引の 2 通貨想定元本（USD / JPY 両側）の部分解約・増額、早期解約フィー（<code>payment</code> / <code>paymentDetails</code>）、<code>amendment</code> の全スナップショット送信原則と XSD／業務ルールの検証境界を実務に適用できる。</li>
+      </ul>
+    </section>
+
+    <div class="callout callout-note">
+      <div class="callout-title">一次ソース（公式サンプル XML）と FX 適用例の扱い</div>
+      <p style="margin-bottom:0;">
+        ワークスペースの公式サンプル（<code>business-processes/</code>）では、Amendment・Increase・Termination は主に CDS / IRS / TRS を題材に収録されています（<code>msg-ex12</code>〜<code>15</code>、<code>msg-ex20</code>〜<code>21</code>、<code>msg-ex59</code>、<code>msg-ex65</code>）。本レッスンではこれらの公式サンプルと XSD 定義を一次根拠として明示したうえで、FX Forward・FX Option へ適用し <code>fpml-main-5-12.xsd</code> で検証した完全 XML を併記します。
+      </p>
+    </div>
+
+    <section>
+      <h2>1. <code>PostTradeEventsBase.model</code> における条件変更・増額・解約の全体像</h2>
+      <p>
+        FpML 5.12 Confirmation View で既存の有効取引に対して双方合意の期中変更を行う主要イベントは、<code>PostTradeEventsBase.model</code>（<span class="xsd-ref">fpml-business-events-5-12.xsd:1491</span>）に <code>xsd:choice</code> として定義されています。経済条件全般の改定を担う <strong><code>amendment</code></strong>（型 <code>TradeAmendmentContent</code>、<span class="xsd-ref">:982</span>）と、想定元本・数量の増減に特化した <strong><code>increase</code></strong>・<strong><code>termination</code></strong>（いずれも型 <code>TradeNotionalChange</code>、<span class="xsd-ref">:1096</span>）では、取引情報の渡し方とルートメッセージの収容可否が大きく異なります。
+      </p>
+
+      <div class="diagram-box" role="img" aria-label="PostTradeEventsBase.model 内の amendment、increase、termination の XSD 構造対比図">
+        <svg viewBox="0 0 860 398" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:840px;margin:0 auto;">
+          <rect x="10" y="10" width="840" height="378" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.3"/>
+          <text x="24" y="33" font-size="12.5" font-weight="700" fill="#0f172a">PostTradeEventsBase.model（fpml-business-events-5-12.xsd:1491）の主要 3 イベント構造対比</text>
+
+          <!-- Column 1: amendment -->
+          <rect x="24" y="50" width="258" height="236" rx="6" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5" />
+          <text x="36" y="71" font-size="11.2" font-weight="700" fill="#1e3a8a">&lt;amendment&gt;</text>
+          <text x="36" y="88" font-size="9.3" font-family="monospace" fill="#475569">型: TradeAmendmentContent (:982)</text>
+          <text x="36" y="104" font-size="9.1" fill="#1d4ed8">継承: AbstractEvent（eventIdentifier 省略可）</text>
+          <line x1="36" y1="114" x2="270" y2="114" stroke="#bfdbfe" stroke-width="1" />
+          <text x="36" y="131" font-size="9.4" font-weight="700" font-family="monospace" fill="#0f172a">1. trade (必須)</text>
+          <text x="48" y="146" font-size="9" fill="#334155">変更後の取引全体スナップショット</text>
+          <text x="36" y="165" font-size="9.4" font-weight="700" font-family="monospace" fill="#0f172a">2. agreementDate (必須)</text>
+          <text x="36" y="181" font-size="9.4" font-family="monospace" fill="#334155">   executionDateTime (省略可)</text>
+          <text x="36" y="197" font-size="9.4" font-weight="700" font-family="monospace" fill="#0f172a">   effectiveDate (必須)</text>
+          <text x="36" y="216" font-size="9.4" font-family="monospace" fill="#334155">3. ReportingNotionalChange (省略可)</text>
+          <text x="36" y="234" font-size="9.4" font-family="monospace" fill="#334155">4. payment (省略可・複数可)</text>
+          <text x="36" y="258" font-size="9.1" font-weight="700" fill="#1e3a8a">収容可ルート:</text>
+          <text x="36" y="274" font-size="8.9" font-family="monospace" fill="#1e293b">requestConfirmation / executionAdvice</text>
+          <text x="36" y="283" font-size="8.9" font-family="monospace" fill="#1e293b">executionNotification (単独指定)</text>
+
+          <!-- Column 2: increase -->
+          <rect x="300" y="50" width="258" height="236" rx="6" fill="#f0fdf4" stroke="#15803d" stroke-width="1.5" />
+          <text x="312" y="71" font-size="11.2" font-weight="700" fill="#14532d">&lt;increase&gt;</text>
+          <text x="312" y="88" font-size="9.3" font-family="monospace" fill="#475569">型: TradeNotionalChange (:1096)</text>
+          <text x="312" y="104" font-size="9.1" fill="#15803d">継承: TradeChangeBase (:1001)</text>
+          <line x1="312" y1="114" x2="546" y2="114" stroke="#bbf7d0" stroke-width="1" />
+          <text x="312" y="131" font-size="9.4" font-weight="700" font-family="monospace" fill="#0f172a">1. tradeIdentifier / originalTrade</text>
+          <text x="324" y="146" font-size="9" fill="#334155">xsd:choice 必須（ID 参照または元取引）</text>
+          <text x="312" y="164" font-size="9.4" font-family="monospace" fill="#334155">2. resultingTrade (省略可)</text>
+          <text x="312" y="181" font-size="9.4" font-weight="700" font-family="monospace" fill="#0f172a">3. agreementDate / effectiveDate</text>
+          <text x="312" y="198" font-size="9.4" font-family="monospace" fill="#334155">4. payment (省略可・複数可)</text>
+          <text x="312" y="216" font-size="9.4" font-weight="700" font-family="monospace" fill="#14532d">5. sizeChange (1..∞・現行推奨)</text>
+          <text x="324" y="231" font-size="9" fill="#334155">changeIn*（非負）と outstanding*</text>
+          <text x="312" y="247" font-size="9.4" font-family="monospace" fill="#334155">6. priceChange (省略可・複数可)</text>
+          <text x="312" y="267" font-size="9.1" font-weight="700" fill="#14532d">収容可ルート:</text>
+          <text x="312" y="281" font-size="8.9" font-family="monospace" fill="#1e293b">requestConfirmation / executionAdvice</text>
+
+          <!-- Column 3: terminatingEvent + termination -->
+          <rect x="576" y="50" width="260" height="236" rx="6" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.5" />
+          <text x="588" y="71" font-size="11.2" font-weight="700" fill="#991b1b">&lt;terminatingEvent&gt; + &lt;termination&gt;</text>
+          <text x="588" y="88" font-size="9.3" font-family="monospace" fill="#475569">型: TradeNotionalChange (:1096)</text>
+          <text x="588" y="104" font-size="9.1" fill="#b91c1c">terminatingEvent は直前の兄弟（省略可）</text>
+          <line x1="588" y1="114" x2="824" y2="114" stroke="#fecaca" stroke-width="1" />
+          <text x="588" y="131" font-size="9.4" font-weight="700" font-family="monospace" fill="#0f172a">1. tradeIdentifier / originalTrade</text>
+          <text x="600" y="146" font-size="9" fill="#334155">xsd:choice 必須（ID 参照または元取引）</text>
+          <text x="588" y="164" font-size="9.4" font-family="monospace" fill="#334155">2. resultingTrade (省略可)</text>
+          <text x="588" y="181" font-size="9.4" font-weight="700" font-family="monospace" fill="#0f172a">3. agreementDate / effectiveDate</text>
+          <text x="588" y="198" font-size="9.4" font-family="monospace" fill="#334155">4. payment (解約フィー・省略可)</text>
+          <text x="588" y="216" font-size="9.4" font-weight="700" font-family="monospace" fill="#991b1b">5. sizeChange (1..∞・現行推奨)</text>
+          <text x="600" y="231" font-size="9" fill="#334155">部分解約: outstanding &gt; 0</text>
+          <text x="600" y="245" font-size="9" fill="#334155">全額解約: outstanding = 0</text>
+          <text x="588" y="267" font-size="9.1" font-weight="700" fill="#991b1b">収容可ルート:</text>
+          <text x="588" y="281" font-size="8.9" font-family="monospace" fill="#1e293b">requestConfirmation / executionAdvice</text>
+
+          <!-- Shared bottom summary -->
+          <rect x="24" y="302" width="812" height="72" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" />
+          <text x="38" y="323" font-size="10.5" font-weight="700" fill="#0f172a">共通設計ルール（fpml-business-events-5-12.xsd:10, :1395, :1844 / fpml-confirmation-processes-5-12.xsd:361）</text>
+          <text x="38" y="343" font-size="9.4" fill="#334155">&bull; いずれも新規ビジネスイベントのため isCorrection="false"・新規 correlationId・sequenceNumber=1 で開始する（訂正時は同一 correlationId で seq 増加）。</text>
+          <text x="38" y="362" font-size="9.4" fill="#334155">&bull; executionNotification は amendment を収容できるが、increase・termination は収容不可（requestConfirmation または executionAdvice を使用する）。</text>
+        </svg>
+        <div class="diagram-caption">図1: <code>PostTradeEventsBase.model</code> 内の <code>amendment</code>・<code>increase</code>・<code>terminatingEvent</code>＋<code>termination</code> の要素構造と収容ルートの違い</div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>イベント要素</th>
+              <th>XSD 型 / 定義行</th>
+              <th>取引指定方式</th>
+              <th><code>executionNotification</code> 収容</th>
+              <th>主な FX Booking 適用場面</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong><code>amendment</code></strong></td>
+              <td><code>TradeAmendmentContent</code><br>(<span class="xsd-ref">fpml-business-events:982</span>)</td>
+              <td>変更後の完全な <strong><code>trade</code>（必須）</strong> のみ（<code>tradeIdentifier</code> 単独は不可）</td>
+              <td><span class="tag-yes">可</span>（<span class="xsd-ref">fpml-confirmation-processes:369</span>）</td>
+              <td>Value Date 変更（Roll・前倒し）、Forward Rate / Strike / Barrier レベル・Fixing ソース・決済通貨条件などの経済条件改定</td>
+            </tr>
+            <tr>
+              <td><strong><code>increase</code></strong></td>
+              <td><code>TradeNotionalChange</code><br>(<span class="xsd-ref">fpml-business-events:1096</span>)</td>
+              <td><code>tradeIdentifier</code>（1..&infin;）または <code>originalTrade</code>（選択必須）＋省略可の <code>resultingTrade</code></td>
+              <td><span class="tag-no">不可</span></td>
+              <td>既存 FX Forward / NDF / FX Option の他条件を据え置いた想定元本（2 通貨）の積み増し（Up-size）</td>
+            </tr>
+            <tr>
+              <td><strong><code>terminatingEvent</code> ＋ <code>termination</code></strong></td>
+              <td><code>TerminatingEvent</code> (<span class="xsd-ref">:972</span>)＋<code>TradeNotionalChange</code> (<span class="xsd-ref">:1096</span>)</td>
+              <td><code>tradeIdentifier</code>（1..&infin;）または <code>originalTrade</code>（選択必須）＋省略可の <code>resultingTrade</code></td>
+              <td><span class="tag-no">不可</span></td>
+              <td>FX Forward / NDF / FX Option の期中部分解約（Partial Unwind: <code>outstanding &gt; 0</code>）または全額早期解約（Full Unwind: <code>outstanding = 0</code>）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. 条件変更（<code>amendment</code>）とスナップショット送信原則</h2>
+      <p>
+        <code>TradeAmendmentContent</code>（<span class="xsd-ref">fpml-business-events-5-12.xsd:982</span>）は、交渉による契約条件の変更（<code>a negotiated amendment</code>）を表す型です。<code>AbstractEvent</code>（<span class="xsd-ref">:10</span>）を継承しており、子要素の順序は次の通りです。
+      </p>
+      <ol>
+        <li><strong><code>eventIdentifier</code></strong>（<code>BusinessEventIdentifier</code>、<span class="xsd-ref">:43</span>、省略可・複数可）：イベント固有の識別子。</li>
+        <li><strong><code>trade</code></strong>（<code>Trade</code>、<strong>必須</strong>）：XSD アノテーションに <code>A full description of the amended trade (i.e. the trade after the amendment).</code> と明記されています。変更箇所の差分だけを送るのではなく、<strong>変更後の完全な取引スナップショットを送る原則</strong>です。</li>
+        <li><strong><code>AgreementAndEffectiveDates.model</code></strong>（<span class="xsd-ref">:1395</span>）：必須の <code>agreementDate</code>（変更合意日）、省略可の <code>executionDateTime</code>（合意日時）、必須の <code>effectiveDate</code>（変更効力発生日）。</li>
+        <li><strong><code>ReportingNotionalChange.model</code></strong>（<span class="xsd-ref">:1817</span>、省略可）：規制報告（MiFIR 等）向けに想定元本の増減方向 <code>notionalChange</code>（<code>NotionalChangeEnum</code>: <code>Increase</code> / <code>Decrease</code>、<span class="xsd-ref">fpml-enum-5-12.xsd:2939</span>）と <code>changeInNotional</code>（<code>MoneyRef</code>、<span class="xsd-ref">:445</span>）等を補足できます。</li>
+        <li><strong><code>TradeAlterationPayment.model</code></strong>（<span class="xsd-ref">:1844</span>）：省略可・複数可の <code>payment</code>（型 <code>Payment</code>、<span class="xsd-ref">fpml-shared-5-12.xsd:2889</span>）。条件変更に伴う調整フィー（Amendment Fee）を記載します。</li>
+      </ol>
+
+      <div class="callout callout-tip">
+        <div class="callout-title">フロント Booking 実務ポイント：<code>tradeDate</code>・<code>agreementDate</code>・<code>effectiveDate</code> の役割分離</div>
+        <p style="margin-bottom:0;">
+          公式サンプル <code>msg-ex15-cd-request-amendment-confirmation.xml</code> でも、<code>amendment/trade/tradeHeader/tradeDate</code> は当初約定日（<code>2002-12-03</code>）のまま維持され、変更合意日（<code>2004-04-28</code>）が <code>agreementDate</code>、効力発生日（<code>2004-04-30</code>）が <code>effectiveDate</code> に入っています。FX Forward の Value Date 変更や FX Option の Strike 改定でも、<strong><code>tradeDate</code> を書き換えずに当初約定日を保持し、<code>versionedTradeId/version</code> をインクリメントして変更後の全条件を <code>trade</code> へ載せる</strong>のが標準設計です。
+        </p>
+      </div>
+
+      <h3>2.1 完全 XML 例 1: FX Forward の Value Date 変更＋調整フィー（<code>executionAdvice</code> / <code>amendment</code>）</h3>
+      <p>
+        公式サンプル <code>msg-ex59-execution-advice-trade-amendment-F02-00.xml</code>（<code>versionedTradeId</code> の版数更新、<code>payment id="AMENDMENT_FEE"</code>、ルート直下の <code>paymentDetails</code> 内訳参照）のパターンを、3M USD/JPY Forward の満期延長（2027-03-26 から 2027-04-26 への条件変更＋調整フィー USD 12,500 授受）に適用した完全例です。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 1: FX Forward 条件変更（executionAdvice / amendment / payment + paymentDetails）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+        <pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdvice</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-20270115-AMD01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>MID-BACK-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2027-01-15T10:15:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-AMD-20270115-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;amendment&gt;</span>
+    <span class="xml-comment">&lt;!-- 変更後の完全な取引スナップショット（tradeDate は当初約定日を維持、version を 2 へ更新） --&gt;</span>
+    <span class="xml-tag">&lt;trade&gt;</span>
+      <span class="xml-tag">&lt;tradeHeader&gt;</span>
+        <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+          <span class="xml-tag">&lt;issuer</span> <span class="xml-attr">issuerIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/issuer&gt;</span>
+          <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/unique-transaction-identifier"</span><span class="xml-tag">&gt;</span>UTI20261224FX0101<span class="xml-tag">&lt;/tradeId&gt;</span>
+        <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+          <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;accountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;versionedTradeId&gt;</span>
+            <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0101<span class="xml-tag">&lt;/tradeId&gt;</span>
+            <span class="xml-tag">&lt;version&gt;</span>2<span class="xml-tag">&lt;/version&gt;</span>
+            <span class="xml-tag">&lt;effectiveDate&gt;</span>2027-01-19<span class="xml-tag">&lt;/effectiveDate&gt;</span>
+          <span class="xml-tag">&lt;/versionedTradeId&gt;</span>
+        <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;tradeDate&gt;</span>2026-12-24<span class="xml-tag">&lt;/tradeDate&gt;</span>
+      <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+        <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+          <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;payerAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>10000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+          <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;receiverAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>1524000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;valueDate&gt;</span>2027-04-26<span class="xml-tag">&lt;/valueDate&gt;</span>
+        <span class="xml-tag">&lt;exchangeRate&gt;</span>
+          <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span>
+            <span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span>
+            <span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span>
+          <span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;rate&gt;</span>152.40<span class="xml-tag">&lt;/rate&gt;</span>
+        <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+      <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+    <span class="xml-tag">&lt;/trade&gt;</span>
+    <span class="xml-tag">&lt;agreementDate&gt;</span>2027-01-15<span class="xml-tag">&lt;/agreementDate&gt;</span>
+    <span class="xml-tag">&lt;effectiveDate&gt;</span>2027-01-19<span class="xml-tag">&lt;/effectiveDate&gt;</span>
+    <span class="xml-tag">&lt;payment</span> <span class="xml-attr">id</span>=<span class="xml-val">"AMENDMENT_FEE"</span><span class="xml-tag">&gt;</span>
+      <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;receiverAccountReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bookFxFwd"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>12500<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;paymentDate&gt;</span><span class="xml-tag">&lt;adjustedDate&gt;</span>2027-01-19<span class="xml-tag">&lt;/adjustedDate&gt;</span><span class="xml-tag">&lt;/paymentDate&gt;</span>
+      <span class="xml-tag">&lt;paymentType&gt;</span>AmendmentFee<span class="xml-tag">&lt;/paymentType&gt;</span>
+    <span class="xml-tag">&lt;/payment&gt;</span>
+  <span class="xml-tag">&lt;/amendment&gt;</span>
+  <span class="xml-tag">&lt;paymentDetails&gt;</span>
+    <span class="xml-tag">&lt;paymentReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"AMENDMENT_FEE"</span> <span class="xml-tag">/&gt;</span>
+    <span class="xml-tag">&lt;grossCashflow&gt;</span>
+      <span class="xml-tag">&lt;cashflowId</span> <span class="xml-attr">cashflowIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/cashflow-id"</span><span class="xml-tag">&gt;</span>CF-FX-0101-AMD01<span class="xml-tag">&lt;/cashflowId&gt;</span>
+      <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;cashflowAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>12500<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/cashflowAmount&gt;</span>
+      <span class="xml-tag">&lt;cashflowType</span> <span class="xml-attr">cashflowTypeScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/cashflow-type"</span><span class="xml-tag">&gt;</span>Fee<span class="xml-tag">&lt;/cashflowType&gt;</span>
+    <span class="xml-tag">&lt;/grossCashflow&gt;</span>
+  <span class="xml-tag">&lt;/paymentDetails&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>213800QILIUD4ROSUO03<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;account</span> <span class="xml-attr">id</span>=<span class="xml-val">"bookFxFwd"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;accountId&gt;</span>BK-FXFWD-TYO<span class="xml-tag">&lt;/accountId&gt;</span><span class="xml-tag">&lt;servicingParty</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;/account&gt;</span>
+<span class="xml-tag">&lt;/executionAdvice&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. 増額（<code>increase</code>）と部分／全額解約（<code>termination</code>）の設計</h2>
+      <p>
+        <code>increase</code> と <code>termination</code> は、いずれも共通の型 <strong><code>TradeNotionalChange</code></strong>（<span class="xsd-ref">fpml-business-events-5-12.xsd:1096</span>、基底型 <strong><code>TradeChangeBase</code></strong> <span class="xsd-ref">:1001</span>）を使用します。両者を区別するのは中身の型ではなく要素名そのものです。
+      </p>
+
+      <h3>3.1 現行推奨 <code>sizeChange</code> と非推奨 <code>TradeNotionalChange.model</code> の対比</h3>
+      <p>
+        <code>TradeNotionalChange</code> の後半には <code>xsd:choice</code> があり、旧来の <code>TradeNotionalChange.model</code>（<span class="xsd-ref">:1890</span>）と現行推奨の <strong><code>sizeChange</code></strong>（型 <code>TradeLegSizeChange</code>、<span class="xsd-ref">:1075</span>、<code>maxOccurs="unbounded"</code>）のどちらか一方を選択します（両方の混在は XSD エラー）。ワークスペースの古いサンプル（<code>msg-ex12</code>・<code>msg-ex13</code>・<code>msg-ex14</code>・<code>msg-ex65</code> 等）には非推奨の旧方式が残っていますが、<code>msg-ex20-request-partial-termination-zero-coupon-swap.xml</code> および <code>msg-ex21-request-partial-termination-trs.xml</code> が現行推奨の <code>sizeChange</code> を実例化しています。
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>比較項目</th>
+              <th>現行推奨：<code>sizeChange</code>（<code>TradeLegSizeChange</code>, <span class="xsd-ref">:1075</span>）</th>
+              <th>非推奨：<code>TradeNotionalChange.model</code>（<span class="xsd-ref">:1890</span>, <code>deprecated="true"</code>）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>構造</strong></td>
+              <td><code>&lt;sizeChange&gt;</code> を 1 件以上繰り返し、各ブロック内にレグ／通貨別の参照と増減額・残存額を対で収容</td>
+              <td><code>increase</code> / <code>termination</code> 直下に <code>changeInNotionalAmount</code>（1..&infin;）と <code>outstandingNotionalAmount</code>（1..&infin;）等を直接配置</td>
+            </tr>
+            <tr>
+              <td><strong>XSD の非推奨理由</strong></td>
+              <td>各レグの参照（<code>notionalReference</code> 等）を付与でき、複数レグ・複数通貨・異なる単位種別の併用にも対応</td>
+              <td>レグとの紐付け手段がなく、単位数と想定元本など異種サイズ変更の同時表現もできないため <code>sizeChange</code> への移行を明示</td>
+            </tr>
+            <tr>
+              <td><strong><code>TradeLegSizeChange</code> の 5 つの <code>xsd:choice</code> 選択肢</strong></td>
+              <td colspan="2">
+                1. <strong><code>TradeLegNotionalChange.model</code></strong>（<span class="xsd-ref">:1862</span>：FX 標準）— <code>notionalReference</code>（省略可）、<code>changeInNotionalAmount</code>、<code>outstandingNotionalAmount</code><br>
+                2. <code>TradeLegNumberOfOptionsChange.model</code>（<span class="xsd-ref">:1876</span>）— <code>numberOfOptionsReference</code>、<code>changeInNumberOfOptions</code>、<code>outstandingNumberOfOptions</code><br>
+                3. <code>TradeLegNumberOfUnitsChange.model</code>（<span class="xsd-ref">:1883</span>）— <code>numberOfUnitsReference</code>、<code>changeInNumberOfUnits</code>、<code>outstandingNumberOfUnits</code><br>
+                4. <code>TradeLegNotionalScheduleChange.model</code>（<span class="xsd-ref">:1869</span>）— <code>notionalScheduleReference</code>、<code>changeInNotionalSchedule</code>、<code>outstandingNotionalSchedule</code><br>
+                5. <code>TradeLegFixedAmountChange.model</code>（<span class="xsd-ref">:1855</span>）— <code>knownAmountReference</code>、<code>changeInKnownAmount</code>、<code>outstandingKnownAmount</code>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>3.2 XSD 定義に基づく 3 つの重要ルール</h3>
+      <ol>
+        <li><strong>金額は常に非負（<code>NonNegativeMoney</code>）であり、増減方向は要素名で決まる</strong>：<code>changeInNotionalAmount</code> と <code>outstandingNotionalAmount</code> の型はいずれも <code>NonNegativeMoney</code>（<span class="xsd-ref">fpml-shared-5-12.xsd:2484</span>、<code>amount</code> は <code>NonNegativeDecimal</code>）。部分解約で <code>-2000000</code> のように負数を記載すると XSD エラーになります。増額は <code>&lt;increase&gt;</code>、減額・解約は <code>&lt;termination&gt;</code> を使い、金額自体は絶対値（0 以上）を記述します。</li>
+        <li><strong>全額解約の表現と <code>terminatingEvent</code> の配置階層</strong>：FpML 5.12 には <code>fullTermination</code> という別要素は存在せず、<code>&lt;termination&gt;</code> 内で <strong><code>outstandingNotionalAmount/amount</code> を <code>0</code></strong> に設定して全額解約を表します（一次根拠：<code>msg-ex13</code>）。また、Netting・Exercise・PortfolioCompression 等の解約事由を添える <code>&lt;terminatingEvent&gt;</code>（<span class="xsd-ref">fpml-business-events-5-12.xsd:1499</span>）は、<code>&lt;termination&gt;</code> の子要素ではなく<strong>直前の兄弟要素</strong>として配置します（一次根拠：<code>msg-ex05</code>、<code>msg-ex103</code>）。</li>
+        <li><strong><code>notionalReference</code>（<code>IDREF</code>）の有効条件</strong>：<code>sizeChange/notionalReference</code>（型 <code>NotionalReference</code>、<span class="xsd-ref">fpml-shared-5-12.xsd:2568</span>）の <code>href</code> 属性は <code>xsd:IDREF</code> です。<code>tradeIdentifier</code> のみで対象取引を指定する場合は同一 XML 内に参照先の <code>id</code> が存在しないため、<code>notionalReference</code> は省略します。一方、<code>originalTrade</code> または <code>resultingTrade</code> を同梱する場合は、<code>exchangedCurrency1/paymentAmount</code> や <code>putCurrencyAmount</code>（いずれも <code>MoneyBase</code> 継承で <code>id</code> 属性あり、<span class="xsd-ref">fpml-shared-5-12.xsd:2433</span>）に <code>id</code> を付与して <code>notionalReference</code> から明示的に紐付けられます。</li>
+      </ol>
+
+      <h3>3.3 完全 XML 例 2A / 2B / 2C: FX 2 通貨の部分解約・全額解約・増額</h3>
+      <p>
+        FX 取引は 2 通貨（例：USD と JPY）の想定元本を対で持つため、<strong>通貨ごとに <code>&lt;sizeChange&gt;</code> ブロックを 2 つ並記</strong>するのが整合性の高い設計です。以下に代表的な 3 パターンを示します。
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 2A: FX Forward 2 通貨の部分解約（requestConfirmation / termination / 2 sizeChange / Unwind Fee）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+        <pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;requestConfirmation</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>CNF-20270201-PTM01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>BANKJPJT<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso9362"</span><span class="xml-tag">&gt;</span>CPTYUS33<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2027-02-01T08:40:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-PTM-20270201-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-comment">&lt;!-- 元取引 USD 10M / JPY 1,530M（レート 153.00）から 40%（USD 4M / JPY 612M）を早期部分解約 --&gt;</span>
+  <span class="xml-tag">&lt;termination&gt;</span>
+    <span class="xml-tag">&lt;tradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;issuer</span> <span class="xml-attr">issuerIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/issuer&gt;</span>
+      <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/unique-transaction-identifier"</span><span class="xml-tag">&gt;</span>UTI20261224FX0101<span class="xml-tag">&lt;/tradeId&gt;</span>
+    <span class="xml-tag">&lt;/tradeIdentifier&gt;</span>
+    <span class="xml-tag">&lt;tradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;versionedTradeId&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0101<span class="xml-tag">&lt;/tradeId&gt;</span>
+        <span class="xml-tag">&lt;version&gt;</span>3<span class="xml-tag">&lt;/version&gt;</span>
+      <span class="xml-tag">&lt;/versionedTradeId&gt;</span>
+    <span class="xml-tag">&lt;/tradeIdentifier&gt;</span>
+    <span class="xml-tag">&lt;agreementDate&gt;</span>2027-02-01<span class="xml-tag">&lt;/agreementDate&gt;</span>
+    <span class="xml-tag">&lt;effectiveDate&gt;</span>2027-02-03<span class="xml-tag">&lt;/effectiveDate&gt;</span>
+    <span class="xml-comment">&lt;!-- 早期解約（Unwind）時の時価精算キャッシュフロー --&gt;</span>
+    <span class="xml-tag">&lt;payment&gt;</span>
+      <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>52000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;paymentDate&gt;</span><span class="xml-tag">&lt;adjustedDate&gt;</span>2027-02-03<span class="xml-tag">&lt;/adjustedDate&gt;</span><span class="xml-tag">&lt;/paymentDate&gt;</span>
+      <span class="xml-tag">&lt;paymentType&gt;</span>TerminationFee<span class="xml-tag">&lt;/paymentType&gt;</span>
+    <span class="xml-tag">&lt;/payment&gt;</span>
+    <span class="xml-comment">&lt;!-- 現行推奨の sizeChange を通貨 1 (USD)・通貨 2 (JPY) の 2 ブロックで並記（金額は非負） --&gt;</span>
+    <span class="xml-tag">&lt;sizeChange&gt;</span>
+      <span class="xml-tag">&lt;changeInNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>4000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/changeInNotionalAmount&gt;</span>
+      <span class="xml-tag">&lt;outstandingNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>6000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/outstandingNotionalAmount&gt;</span>
+    <span class="xml-tag">&lt;/sizeChange&gt;</span>
+    <span class="xml-tag">&lt;sizeChange&gt;</span>
+      <span class="xml-tag">&lt;changeInNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>612000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/changeInNotionalAmount&gt;</span>
+      <span class="xml-tag">&lt;outstandingNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>918000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/outstandingNotionalAmount&gt;</span>
+    <span class="xml-tag">&lt;/sizeChange&gt;</span>
+  <span class="xml-tag">&lt;/termination&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>213800QILIUD4ROSUO03<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/requestConfirmation&gt;</span></code></pre>
+      </div>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 2B: 全額解約と terminatingEvent 兄弟配置（executionAdvice / terminatingEvent + termination）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+        <pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdvice</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-20270210-FTM01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>MID-BACK-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2027-02-10T11:20:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-FTM-20270210-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-comment">&lt;!-- terminatingEvent は termination の内側ではなく直前の兄弟要素として配置 --&gt;</span>
+  <span class="xml-tag">&lt;terminatingEvent&gt;</span>PortfolioCompression<span class="xml-tag">&lt;/terminatingEvent&gt;</span>
+  <span class="xml-tag">&lt;termination&gt;</span>
+    <span class="xml-tag">&lt;tradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;versionedTradeId&gt;</span>
+        <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0101<span class="xml-tag">&lt;/tradeId&gt;</span>
+        <span class="xml-tag">&lt;version&gt;</span>4<span class="xml-tag">&lt;/version&gt;</span>
+      <span class="xml-tag">&lt;/versionedTradeId&gt;</span>
+    <span class="xml-tag">&lt;/tradeIdentifier&gt;</span>
+    <span class="xml-tag">&lt;agreementDate&gt;</span>2027-02-10<span class="xml-tag">&lt;/agreementDate&gt;</span>
+    <span class="xml-tag">&lt;effectiveDate&gt;</span>2027-02-12<span class="xml-tag">&lt;/effectiveDate&gt;</span>
+    <span class="xml-tag">&lt;payment</span> <span class="xml-attr">id</span>=<span class="xml-val">"UNWIND_FEE"</span><span class="xml-tag">&gt;</span>
+      <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>38000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+      <span class="xml-tag">&lt;paymentDate&gt;</span><span class="xml-tag">&lt;adjustedDate&gt;</span>2027-02-12<span class="xml-tag">&lt;/adjustedDate&gt;</span><span class="xml-tag">&lt;/paymentDate&gt;</span>
+    <span class="xml-tag">&lt;/payment&gt;</span>
+    <span class="xml-comment">&lt;!-- 全額解約は outstandingNotionalAmount を 0 にして表現 --&gt;</span>
+    <span class="xml-tag">&lt;sizeChange&gt;</span>
+      <span class="xml-tag">&lt;changeInNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>6000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/changeInNotionalAmount&gt;</span>
+      <span class="xml-tag">&lt;outstandingNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>0<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/outstandingNotionalAmount&gt;</span>
+    <span class="xml-tag">&lt;/sizeChange&gt;</span>
+    <span class="xml-tag">&lt;sizeChange&gt;</span>
+      <span class="xml-tag">&lt;changeInNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>918000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/changeInNotionalAmount&gt;</span>
+      <span class="xml-tag">&lt;outstandingNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>0<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/outstandingNotionalAmount&gt;</span>
+    <span class="xml-tag">&lt;/sizeChange&gt;</span>
+  <span class="xml-tag">&lt;/termination&gt;</span>
+  <span class="xml-tag">&lt;paymentDetails&gt;</span>
+    <span class="xml-tag">&lt;paymentReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"UNWIND_FEE"</span> <span class="xml-tag">/&gt;</span>
+    <span class="xml-tag">&lt;grossCashflow&gt;</span>
+      <span class="xml-tag">&lt;cashflowId</span> <span class="xml-attr">cashflowIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/cashflow-id"</span><span class="xml-tag">&gt;</span>CF-FX-0101-FTM01<span class="xml-tag">&lt;/cashflowId&gt;</span>
+      <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;cashflowAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>38000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/cashflowAmount&gt;</span>
+      <span class="xml-tag">&lt;cashflowType</span> <span class="xml-attr">cashflowTypeScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/cashflow-type"</span><span class="xml-tag">&gt;</span>Fee<span class="xml-tag">&lt;/cashflowType&gt;</span>
+    <span class="xml-tag">&lt;/grossCashflow&gt;</span>
+  <span class="xml-tag">&lt;/paymentDetails&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>213800QILIUD4ROSUO03<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/executionAdvice&gt;</span></code></pre>
+      </div>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>完全 XML 例 2C: FX Forward 増額（executionAdvice / increase / originalTrade + resultingTrade + notionalReference）</span>
+          <span class="code-status-ok">XSD Valid (fpml-main-5-12.xsd)</span>
+        </div>
+        <pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+<span class="xml-tag">&lt;executionAdvice</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span>
+    <span class="xml-tag">&lt;messageId</span> <span class="xml-attr">messageIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/msg-id"</span><span class="xml-tag">&gt;</span>ADV-20270120-INC01<span class="xml-tag">&lt;/messageId&gt;</span>
+    <span class="xml-tag">&lt;sentBy</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>FX-BOOKING-FO<span class="xml-tag">&lt;/sentBy&gt;</span>
+    <span class="xml-tag">&lt;sendTo</span> <span class="xml-attr">messageAddressScheme</span>=<span class="xml-val">"http://www.banka.example.com/system-id"</span><span class="xml-tag">&gt;</span>MID-BACK-OPS<span class="xml-tag">&lt;/sendTo&gt;</span>
+    <span class="xml-tag">&lt;creationTimestamp&gt;</span>2027-01-20T09:10:00Z<span class="xml-tag">&lt;/creationTimestamp&gt;</span>
+  <span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-INC-20270120-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;increase&gt;</span>
+    <span class="xml-comment">&lt;!-- originalTrade に @id を付与することで sizeChange/notionalReference からの参照が可能になる --&gt;</span>
+    <span class="xml-tag">&lt;originalTrade&gt;</span>
+      <span class="xml-tag">&lt;tradeHeader&gt;</span>
+        <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+          <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;versionedTradeId&gt;</span>
+            <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0205<span class="xml-tag">&lt;/tradeId&gt;</span>
+            <span class="xml-tag">&lt;version&gt;</span>1<span class="xml-tag">&lt;/version&gt;</span>
+          <span class="xml-tag">&lt;/versionedTradeId&gt;</span>
+        <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;tradeDate&gt;</span>2027-01-05<span class="xml-tag">&lt;/tradeDate&gt;</span>
+      <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+        <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+          <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;paymentAmount</span> <span class="xml-attr">id</span>=<span class="xml-val">"origUSD"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>5000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+          <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;paymentAmount</span> <span class="xml-attr">id</span>=<span class="xml-val">"origJPY"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>760000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;valueDate&gt;</span>2027-04-07<span class="xml-tag">&lt;/valueDate&gt;</span>
+        <span class="xml-tag">&lt;exchangeRate&gt;</span>
+          <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span><span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span><span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span><span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;rate&gt;</span>152.00<span class="xml-tag">&lt;/rate&gt;</span>
+        <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+      <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+    <span class="xml-tag">&lt;/originalTrade&gt;</span>
+    <span class="xml-tag">&lt;resultingTrade&gt;</span>
+      <span class="xml-tag">&lt;tradeHeader&gt;</span>
+        <span class="xml-tag">&lt;partyTradeIdentifier&gt;</span>
+          <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;versionedTradeId&gt;</span>
+            <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0205<span class="xml-tag">&lt;/tradeId&gt;</span>
+            <span class="xml-tag">&lt;version&gt;</span>2<span class="xml-tag">&lt;/version&gt;</span>
+          <span class="xml-tag">&lt;/versionedTradeId&gt;</span>
+        <span class="xml-tag">&lt;/partyTradeIdentifier&gt;</span>
+        <span class="xml-tag">&lt;tradeDate&gt;</span>2027-01-05<span class="xml-tag">&lt;/tradeDate&gt;</span>
+      <span class="xml-tag">&lt;/tradeHeader&gt;</span>
+      <span class="xml-tag">&lt;fxSingleLeg&gt;</span>
+        <span class="xml-tag">&lt;exchangedCurrency1&gt;</span>
+          <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>7000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;/exchangedCurrency1&gt;</span>
+        <span class="xml-tag">&lt;exchangedCurrency2&gt;</span>
+          <span class="xml-tag">&lt;payerPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"cptyB"</span> <span class="xml-tag">/&gt;</span><span class="xml-tag">&lt;receiverPartyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+          <span class="xml-tag">&lt;paymentAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>1064000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/paymentAmount&gt;</span>
+        <span class="xml-tag">&lt;/exchangedCurrency2&gt;</span>
+        <span class="xml-tag">&lt;valueDate&gt;</span>2027-04-07<span class="xml-tag">&lt;/valueDate&gt;</span>
+        <span class="xml-tag">&lt;exchangeRate&gt;</span>
+          <span class="xml-tag">&lt;quotedCurrencyPair&gt;</span><span class="xml-tag">&lt;currency1&gt;</span>USD<span class="xml-tag">&lt;/currency1&gt;</span><span class="xml-tag">&lt;currency2&gt;</span>JPY<span class="xml-tag">&lt;/currency2&gt;</span><span class="xml-tag">&lt;quoteBasis&gt;</span>Currency2PerCurrency1<span class="xml-tag">&lt;/quoteBasis&gt;</span><span class="xml-tag">&lt;/quotedCurrencyPair&gt;</span>
+          <span class="xml-tag">&lt;rate&gt;</span>152.00<span class="xml-tag">&lt;/rate&gt;</span>
+        <span class="xml-tag">&lt;/exchangeRate&gt;</span>
+      <span class="xml-tag">&lt;/fxSingleLeg&gt;</span>
+    <span class="xml-tag">&lt;/resultingTrade&gt;</span>
+    <span class="xml-tag">&lt;agreementDate&gt;</span>2027-01-20<span class="xml-tag">&lt;/agreementDate&gt;</span>
+    <span class="xml-tag">&lt;effectiveDate&gt;</span>2027-01-22<span class="xml-tag">&lt;/effectiveDate&gt;</span>
+    <span class="xml-tag">&lt;sizeChange&gt;</span>
+      <span class="xml-tag">&lt;notionalReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"origUSD"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;changeInNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>2000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/changeInNotionalAmount&gt;</span>
+      <span class="xml-tag">&lt;outstandingNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>7000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/outstandingNotionalAmount&gt;</span>
+    <span class="xml-tag">&lt;/sizeChange&gt;</span>
+    <span class="xml-tag">&lt;sizeChange&gt;</span>
+      <span class="xml-tag">&lt;notionalReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"origJPY"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;changeInNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>304000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/changeInNotionalAmount&gt;</span>
+      <span class="xml-tag">&lt;outstandingNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>JPY<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>1064000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/outstandingNotionalAmount&gt;</span>
+    <span class="xml-tag">&lt;/sizeChange&gt;</span>
+  <span class="xml-tag">&lt;/increase&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"cptyB"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>213800QILIUD4ROSUO03<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/executionAdvice&gt;</span></code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. FX Booking 実務論点と検証境界</h2>
+
+      <h3>4.1 早期解約（Unwind: <code>termination</code>）vs 反対売買（Offsetting Trade）</h3>
+      <p>
+        フロントオフィスで既存 FX Forward や FX Option のエクスポージャーを満期前に縮小・解消する際、実務には「元取引の <code>termination</code>（早期解約）」と「反対方向の新しい <code>trade</code> を約定する（Offsetting / Close-out）」の 2 つの処理パターンがあります。両者は FpML メッセージだけでなく、クレジット枠・決済日・規制報告残高へ異なる影響を及ぼします。
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>比較軸</th>
+              <th>早期解約（<code>termination</code>＋<code>payment</code>）</th>
+              <th>反対売買（新規 <code>trade</code>＋満期ネット決済）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>FpML メッセージ</strong></td>
+              <td><code>requestConfirmation</code> / <code>executionAdvice</code> ＋ <code>termination</code>（2 通貨 <code>sizeChange</code>＋差額 <code>payment</code>）</td>
+              <td>新規の <code>trade</code>（反対売買方向、同一 Value Date）。必要に応じ <code>linkedTrade</code> で元取引 ID を参照</td>
+            </tr>
+            <tr>
+              <td><strong>残存元本・ポジション</strong></td>
+              <td>元取引の残存元本（<code>outstandingNotionalAmount</code>）が即座に減少・ゼロ化</td>
+              <td>元取引・反対取引とも満期日までグロス残高として存続（リスクは相殺）</td>
+            </tr>
+            <tr>
+              <td><strong>時価差額の決済日</strong></td>
+              <td>解約の <code>effectiveDate</code>（通常 T+2 等）に <code>payment</code> で単一通貨の前倒し精算（PV 割引）</td>
+              <td>当初の満期日（<code>valueDate</code>）に 2 本の決済差額として精算（あるいは CLS / バイラテラル・ネッティング）</td>
+            </tr>
+            <tr>
+              <td><strong>適用しやすい FX 商品</strong></td>
+              <td>FX Option の買戻し・売戻し、NDF の期前解約、顧客要望による Forward の早期解約（前倒し精算あり）</td>
+              <td>インターバンクの FX Spot / Forward ポジション調整、既存契約を変えずにリスクのみクローズする場合</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout-note">
+        <div class="callout-title">実務メモ：FX Swap（<code>fxSwap</code>）の部分解約と <code>resultingTrade</code> 併記の判断</div>
+        <p style="margin-bottom:0;">
+          単一取引の <code>fxSwap</code> には Near Leg と Far Leg の計 4 つの通貨金額が存在します。Near Leg 決済完了後に Far Leg だけを部分解約する場合、<code>tradeIdentifier</code> と 2 つの <code>sizeChange</code> だけでは「どちらのレグの USD / JPY か」が曖昧になりがちです。実務では (1) L06 のレグ別識別子（<code>tradeIdentifierReference</code>）単位で対象レグを明示する、または (2) 例 2C のように <strong><code>resultingTrade</code> を併記して残存後の両レグ金額を自己完結的に確定させる</strong>方針を採ることで、下流の残高不整合を防ぎます。
+        </p>
+      </div>
+
+      <h3>4.2 XSD 検証と業務ルール・アプリ層検証の境界</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>検証項目</th>
+              <th>具体例</th>
+              <th>XSD 単体</th>
+              <th>必要な検証・実装層</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>金額の負数記載</strong></td>
+              <td><code>termination/sizeChange/changeInNotionalAmount/amount</code> に <code>-4000000</code> を記載</td>
+              <td><span class="tag-no">XSD エラー</span></td>
+              <td>XSD（<code>NonNegativeMoney</code> / <code>NonNegativeDecimal</code> 制約で即検出）</td>
+            </tr>
+            <tr>
+              <td><strong><code>terminatingEvent</code> の階層誤り</strong></td>
+              <td><code>&lt;terminatingEvent&gt;</code> を <code>&lt;termination&gt;</code> の子要素（内側）に配置</td>
+              <td><span class="tag-no">XSD エラー</span></td>
+              <td>XSD（<code>PostTradeEventsBase.model</code> では <code>termination</code> 直前の兄弟）</td>
+            </tr>
+            <tr>
+              <td><strong><code>executionNotification</code> への増減イベント配置</strong></td>
+              <td><code>executionNotification</code> 内に <code>&lt;termination&gt;</code> や <code>&lt;increase&gt;</code> を記載</td>
+              <td><span class="tag-no">XSD エラー</span></td>
+              <td>XSD（<code>ExecutionNotification</code> は <code>amendment</code> のみ収容可）</td>
+            </tr>
+            <tr>
+              <td><strong><code>amendment</code> での <code>trade</code> 省略</strong></td>
+              <td><code>amendment</code> 内に <code>tradeIdentifier</code> のみを書き <code>trade</code> を省略</td>
+              <td><span class="tag-no">XSD エラー</span></td>
+              <td>XSD（<code>TradeAmendmentContent</code> は完全な <code>trade</code> が必須）</td>
+            </tr>
+            <tr>
+              <td><strong><code>sizeChange</code> と旧方式の混在</strong></td>
+              <td><code>termination</code> 内に <code>sizeChange</code> と直下の <code>changeInNotionalAmount</code> を両方記載</td>
+              <td><span class="tag-no">XSD エラー</span></td>
+              <td>XSD（<code>TradeNotionalChange</code> 内の <code>xsd:choice</code> 違反）</td>
+            </tr>
+            <tr>
+              <td><strong>参照先不在の <code>notionalReference</code></strong></td>
+              <td><code>tradeIdentifier</code> のみで <code>originalTrade</code> 無しのまま <code>notionalReference href="origUSD"</code> を記載</td>
+              <td><span class="tag-no">XSD エラー</span></td>
+              <td>XSD（文書内 <code>IDREF</code> 未解決エラー）</td>
+            </tr>
+            <tr>
+              <td><strong>増減額と残存額・2 通貨比率の算術整合</strong></td>
+              <td>旧 USD 10M から 4M 解約したのに <code>outstanding</code> が 5M、または JPY 解約額が契約レートと不一致</td>
+              <td><span class="tag-yes">通過</span></td>
+              <td>アプリ層・Schematron（旧残高 &minus; 増減額 = 残存額、通貨 1 &times; 契約レート = 通貨 2）</td>
+            </tr>
+            <tr>
+              <td><strong><code>sizeChange</code> と <code>resultingTrade</code> の整合・日付順</strong></td>
+              <td><code>sizeChange/outstandingNotionalAmount</code> と <code>resultingTrade</code> 内金額の不一致、<code>agreementDate &gt; effectiveDate</code></td>
+              <td><span class="tag-yes">通過</span></td>
+              <td>アプリ層・Booking エンジン（クロスフィールド整合・<code>tradeDate &le; agreementDate &le; effectiveDate</code>）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-label="インタラクティブ演習">
+      <h2>5. インタラクティブ演習（全 5 問：うち Q1 は L08 復習）</h2>
+      <div class="quiz-toolbar">
+        <span id="quiz-score-text" class="quiz-score">進捗: 0 / 5 問回答済み（正解: 0 / 5）</span>
+        <button type="button" id="quiz-reset-all" class="btn btn-secondary">全問リセット</button>
+      </div>
+
+      <!-- Q1: Spaced Retrieval from L08 (Correct: B) -->
+      <article class="quiz-card" data-quiz-id="l09-q1" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q1</span>
+          <span class="quiz-type-tag">復習問題（L08: 訂正・撤回・Withdrawal とバージョン管理）</span>
+        </div>
+        <p class="quiz-prompt">
+          FpML 5.12 における訂正・撤回・<code>withdrawal</code> およびバージョン管理の XSD 定義に関する記述として、正しいものはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>NonCorrectableRequestMessage</code>（<code>fpml-msg-5-12.xsd:186</code>）継承の <code>*Retracted</code> メッセージには <code>isCorrection</code> 要素自体が存在せず、記載すると XSD エラーになります。">
+            <span class="quiz-option-label">A</span>
+            <span><code>executionAdviceRetracted</code> で直前の配信を撤回する際は、ヘッダ直下に <code>isCorrection="true"</code> を必ず設定する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true"
+            data-explanation="<code>TradeIdentifier</code>（<code>fpml-doc-5-12.xsd:1608</code>）の <code>xsd:choice</code> により、<code>versionedTradeId</code> は <code>partyReference</code> 側でのみ使用でき、<code>issuer</code> 側（UTI）には配置できません。">
+            <span class="quiz-option-label">B</span>
+            <span><code>versionedTradeId</code> は <code>partyReference</code> 側の識別子にのみ配置でき、UTI を収める <code>issuer</code> 側には配置できない。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>ExecutionNotification</code>（<code>fpml-confirmation-processes-5-12.xsd:361</code>）は <code>PostTradeEventsBase.model</code> 全体を持たないため <code>withdrawal</code> を収容できず、<code>requestConfirmation</code> または <code>executionAdvice</code> を使います。">
+            <span class="quiz-option-label">C</span>
+            <span>登録済み取引を取り下げる <code>withdrawal</code> イベントは、<code>requestConfirmation</code> と同様に <code>executionNotification</code> にも収容できる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>Sequence.model</code>（<code>fpml-msg-5-12.xsd:733</code>）の <code>sequenceNumber</code> は <code>xsd:positiveInteger</code>（1 以上）であり、0 は XSD エラーになります。">
+            <span class="quiz-option-label">D</span>
+            <span>初回送信時の <code>sequenceNumber</code> は <code>0</code> から開始でき、訂正送信時に <code>1</code> へ繰り上げる仕様が XSD で定められている。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q2: Business Scenario -> Message Mapping (Correct: D) -->
+      <article class="quiz-card" data-quiz-id="l09-q2" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q2</span>
+          <span class="quiz-type-tag">マッピング判断（Amendment vs Increase vs Termination）</span>
+        </div>
+        <p class="quiz-prompt">
+          有効な 6M EUR/USD Forward（EUR 10M / USD 11M、満期 2027-06-25）について、顧客との合意により満期日を 2027-07-26 へ延長し、レートを 1.1050 へ改定した（想定元本 EUR 10M は維持、調整フィー USD 8,000 を顧客が支払う）。FpML 5.12 表現として最も適切なものはどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>isCorrection=&quot;true&quot;</code> は当初合意不変の入力誤記訂正用です。双方の新たな合意に基づく期中の満期・レート変更には <code>amendment</code> を使用します。">
+            <span class="quiz-option-label">A</span>
+            <span>当初約定と同一の <code>correlationId</code> を維持し、<code>isCorrection="true"</code> の <code>trade</code> で満期日とレートを上書き再送する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>increase</code> は想定元本や数量の積み増しを表す <code>TradeNotionalChange</code> イベントであり、元本不変の満期延長・レート改定には適しません。">
+            <span class="quiz-option-label">B</span>
+            <span>新規の <code>correlationId</code> を採番し、<code>increase</code> イベントの <code>sizeChange</code> に増減額 <code>0</code> と調整フィー <code>payment</code> を記載する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>TradeAmendmentContent</code>（<code>fpml-business-events-5-12.xsd:982</code>）には <code>tradeIdentifier</code> 単独指定の選択肢はなく、完全な <code>trade</code> 要素が必須です。">
+            <span class="quiz-option-label">C</span>
+            <span><code>amendment</code> 内に変更対象を示す <code>tradeIdentifier</code> と変更後の <code>valueDate</code> 差分のみを記載し、調整フィーを添える。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true"
+            data-explanation="双方合意による満期・レート改定は新規 <code>correlationId</code>・<code>isCorrection=&quot;false&quot;</code> の <code>amendment</code> で送信し、変更後の完全な <code>trade</code>（当初 <code>tradeDate</code> 維持）、<code>agreementDate</code>・<code>effectiveDate</code>、および調整フィー <code>payment</code> を記載します。">
+            <span class="quiz-option-label">D</span>
+            <span>新規 <code>correlationId</code> の <code>amendment</code> に変更後の完全な <code>trade</code>・合意日・効力日・調整フィー <code>payment</code> を記載する。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q3: XML Review - XSD Violation in Termination (Correct: A) -->
+      <article class="quiz-card" data-quiz-id="l09-q3" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q3</span>
+          <span class="quiz-type-tag">XML レビュー（XSD 構造違反の検出）</span>
+        </div>
+        <p class="quiz-prompt">
+          次の FX Forward 全額解約メッセージ（抜粋）を <code>fpml-main-5-12.xsd</code> で検証すると XSD エラーが発生する。最も直接的な原因はどれか。
+        </p>
+        <div class="code-block">
+          <div class="code-header">
+            <span>レビュー対象スニペット（executionAdvice / termination）</span>
+            <span class="code-status-err">XSD Invalid</span>
+          </div>
+          <pre><code><span class="xml-tag">&lt;executionAdvice</span> <span class="xml-attr">xmlns</span>=<span class="xml-val">"http://www.fpml.org/FpML-5/confirmation"</span> <span class="xml-attr">fpmlVersion</span>=<span class="xml-val">"5-12"</span><span class="xml-tag">&gt;</span>
+  <span class="xml-tag">&lt;header&gt;</span><span class="xml-comment">&lt;!-- messageId, sentBy, sendTo, creationTimestamp --&gt;</span><span class="xml-tag">&lt;/header&gt;</span>
+  <span class="xml-tag">&lt;isCorrection&gt;</span>false<span class="xml-tag">&lt;/isCorrection&gt;</span>
+  <span class="xml-tag">&lt;correlationId</span> <span class="xml-attr">correlationIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/corr-id"</span><span class="xml-tag">&gt;</span>CORR-FTM-01<span class="xml-tag">&lt;/correlationId&gt;</span>
+  <span class="xml-tag">&lt;sequenceNumber&gt;</span>1<span class="xml-tag">&lt;/sequenceNumber&gt;</span>
+  <span class="xml-tag">&lt;termination&gt;</span>
+    <span class="xml-tag">&lt;terminatingEvent&gt;</span>PortfolioCompression<span class="xml-tag">&lt;/terminatingEvent&gt;</span>
+    <span class="xml-tag">&lt;tradeIdentifier&gt;</span>
+      <span class="xml-tag">&lt;partyReference</span> <span class="xml-attr">href</span>=<span class="xml-val">"bankA"</span> <span class="xml-tag">/&gt;</span>
+      <span class="xml-tag">&lt;tradeId</span> <span class="xml-attr">tradeIdScheme</span>=<span class="xml-val">"http://www.banka.example.com/fo/trade-id"</span><span class="xml-tag">&gt;</span>FX-2026-0101<span class="xml-tag">&lt;/tradeId&gt;</span>
+    <span class="xml-tag">&lt;/tradeIdentifier&gt;</span>
+    <span class="xml-tag">&lt;agreementDate&gt;</span>2027-02-10<span class="xml-tag">&lt;/agreementDate&gt;</span>
+    <span class="xml-tag">&lt;effectiveDate&gt;</span>2027-02-12<span class="xml-tag">&lt;/effectiveDate&gt;</span>
+    <span class="xml-tag">&lt;sizeChange&gt;</span>
+      <span class="xml-tag">&lt;changeInNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>6000000<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/changeInNotionalAmount&gt;</span>
+      <span class="xml-tag">&lt;outstandingNotionalAmount&gt;</span><span class="xml-tag">&lt;currency&gt;</span>USD<span class="xml-tag">&lt;/currency&gt;</span><span class="xml-tag">&lt;amount&gt;</span>0<span class="xml-tag">&lt;/amount&gt;</span><span class="xml-tag">&lt;/outstandingNotionalAmount&gt;</span>
+    <span class="xml-tag">&lt;/sizeChange&gt;</span>
+  <span class="xml-tag">&lt;/termination&gt;</span>
+  <span class="xml-tag">&lt;party</span> <span class="xml-attr">id</span>=<span class="xml-val">"bankA"</span><span class="xml-tag">&gt;</span><span class="xml-tag">&lt;partyId</span> <span class="xml-attr">partyIdScheme</span>=<span class="xml-val">"http://www.fpml.org/coding-scheme/external/iso17442"</span><span class="xml-tag">&gt;</span>5493000SCC07UI6DB380<span class="xml-tag">&lt;/partyId&gt;</span><span class="xml-tag">&lt;/party&gt;</span>
+<span class="xml-tag">&lt;/executionAdvice&gt;</span></code></pre>
+        </div>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="true"
+            data-explanation="<code>PostTradeEventsBase.model</code>（<code>fpml-business-events-5-12.xsd:1498-1505</code>）では、<code>terminatingEvent</code> は <code>termination</code> の直前に置く兄弟要素として定義されており、<code>TradeNotionalChange</code>（<code>termination</code> の内側）に配置すると XSD エラーになります。">
+            <span class="quiz-option-label">A</span>
+            <span><code>terminatingEvent</code> が <code>termination</code> の内側（子要素）に置かれており、正しくは <code>termination</code> 直前の兄弟要素である。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>outstandingNotionalAmount</code> の型は <code>NonNegativeMoney</code>（0 以上）であり、全額解約時に <code>0</code> を記載するのは正当な仕様です。">
+            <span class="quiz-option-label">B</span>
+            <span><code>outstandingNotionalAmount</code> の <code>amount</code> に <code>0</code> が指定されており、正の金額しか許容されない XSD 型に違反している。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>TradeAlterationPayment.model</code>（<code>fpml-business-events-5-12.xsd:1844</code>）では <code>payment</code> は <code>minOccurs=&quot;0&quot;</code>（省略可）であり、解約フィーが無い場合に省略しても XSD エラーになりません。">
+            <span class="quiz-option-label">C</span>
+            <span><code>termination</code> 内に解約フィーを表す <code>payment</code> 要素が 1 件も記載されておらず、必須要素不足で XSD エラーになる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>TradeNotionalChange</code>（<code>fpml-business-events-5-12.xsd:1096</code>）では、<code>tradeIdentifier</code> のみで対象を指定して <code>resultingTrade</code> を省略しても XSD 準拠です。">
+            <span class="quiz-option-label">D</span>
+            <span><code>termination</code> 内で <code>resultingTrade</code> が省略されており、残存額 <code>0</code> の取引スナップショットを併記しないと XSD エラーになる。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q4: Design Judgment (Correct: C) -->
+      <article class="quiz-card" data-quiz-id="l09-q4" data-quiz-type="choice">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q4</span>
+          <span class="quiz-type-tag">設計判断（sizeChange・NonNegativeMoney・参照と検証境界）</span>
+        </div>
+        <p class="quiz-prompt">
+          FX 取引の増額（<code>increase</code>）・解約（<code>termination</code>）における <code>TradeNotionalChange</code> の XSD 仕様および実務設計に関する記述として、<strong>正しいもの</strong>はどれか。
+        </p>
+        <div class="quiz-options">
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>changeInNotionalAmount</code> の型は <code>NonNegativeMoney</code>（0 以上）であり、負数を記載すると XSD エラーになります。増減の向きは <code>increase</code> / <code>termination</code> の要素名で表します。">
+            <span class="quiz-option-label">A</span>
+            <span>部分解約の <code>sizeChange</code> では減少方向を明示するため、<code>changeInNotionalAmount/amount</code> に負数を記載するのが XSD の仕様である。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>ExecutionNotification</code>（<code>fpml-confirmation-processes-5-12.xsd:361</code>）は <code>amendment</code> のみ単独収容でき、<code>increase</code> と <code>termination</code> は収容できません。">
+            <span class="quiz-option-label">B</span>
+            <span><code>executionNotification</code> は <code>amendment</code> に加え、<code>increase</code> と <code>termination</code> もすべて XSD 上そのまま収容できる。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="true"
+            data-explanation="<code>notionalReference</code>（<code>NotionalReference</code>）は <code>xsd:IDREF</code> のため、同一 XML 内に <code>originalTrade</code> 等で参照先 <code>@id</code> を同梱しない場合は省略し、FX の 2 通貨元本は <code>sizeChange</code> を 2 ブロック並記します。">
+            <span class="quiz-option-label">C</span>
+            <span><code>tradeIdentifier</code> のみの FX 部分解約では <code>notionalReference</code> を省略し、2 通貨分の <code>sizeChange</code> を 2 ブロック並記する。</span>
+          </button>
+          <button type="button" class="quiz-option" data-correct="false"
+            data-explanation="<code>TradeNotionalChange</code>（<code>fpml-business-events-5-12.xsd:1103</code>）では <code>TradeNotionalChange.model</code> と <code>sizeChange</code> は <code>xsd:choice</code> の排他関係にあるため、両方を混在させると XSD エラーになります。">
+            <span class="quiz-option-label">D</span>
+            <span>後方互換のため、同一の <code>termination</code> 内に非推奨の直下 <code>changeInNotionalAmount</code> と現行の <code>sizeChange</code> を両方並記できる。</span>
+          </button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+
+      <!-- Q5: XML Builder Exercise -->
+      <article class="quiz-card" data-quiz-id="l09-q5" data-quiz-type="builder"
+        data-explanation-correct="5 つのスロットすべてが <code>PostTradeEventsBase.model</code>（<code>fpml-business-events-5-12.xsd:1491</code>）・<code>TradeNotionalChange</code>（<code>:1096</code>）・<code>TradeLegSizeChange</code>（<code>:1075</code>）の定義に適合しています。部分解約のルート選定、要素順（<code>agreementDate</code> / <code>effectiveDate</code> / <code>payment</code> / <code>sizeChange</code>）、および非負金額による 2 通貨残高表現を正確に組み立てられました。"
+        data-explanation-incorrect="<code>TradeChangeBase</code>（<code>fpml-business-events-5-12.xsd:1001</code>）と <code>TradeNotionalChange</code>（<code>:1096</code>）の要素順、<code>NonNegativeMoney</code> の非負制約、および <code>ExecutionNotification</code> の収容制限を第 1〜3 節と照合して確認してください。">
+        <div class="quiz-card-header">
+          <span class="quiz-qnum">Q5</span>
+          <span class="quiz-type-tag">XML 組み立て演習</span>
+        </div>
+        <p class="quiz-prompt">
+          USD 10M / JPY 1,530M（レート 153.00）の FX Forward について、USD 4M / JPY 612M を早期部分解約し、解約フィー USD 52,000 を支払う対外確認メッセージ（現行推奨 <code>sizeChange</code> 方式）を完成させてください。
+        </p>
+
+        <div class="builder-xml">
+          &lt;<select class="builder-select" data-answer="requestConfirmation"
+            data-slot-label="空欄1 (termination を収容できる対外確認ルート要素)" aria-label="空欄1 ルート要素">
+            <option value="">-- 選択 --</option>
+            <option value="requestConfirmation">requestConfirmation</option>
+            <option value="executionNotification">executionNotification</option>
+            <option value="requestConfirmationRetracted">requestConfirmationRetracted</option>
+          </select> xmlns="http://www.fpml.org/FpML-5/confirmation" fpmlVersion="5-12"&gt;<br>
+          &nbsp;&nbsp;&lt;header&gt;&lt;!-- messageId, sentBy, sendTo, creationTimestamp --&gt;&lt;/header&gt;<br>
+          &nbsp;&nbsp;&lt;isCorrection&gt;false&lt;/isCorrection&gt;<br>
+          &nbsp;&nbsp;&lt;correlationId correlationIdScheme="http://www.banka.example.com/corr-id"&gt;CORR-PTM-01&lt;/correlationId&gt;<br>
+          &nbsp;&nbsp;&lt;sequenceNumber&gt;1&lt;/sequenceNumber&gt;<br>
+          &nbsp;&nbsp;&lt;<select class="builder-select" data-answer="termination"
+            data-slot-label="空欄2 (部分解約イベント要素)" aria-label="空欄2 イベント要素">
+            <option value="">-- 選択 --</option>
+            <option value="amendment">amendment</option>
+            <option value="termination">termination</option>
+            <option value="withdrawal">withdrawal</option>
+          </select>&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;tradeIdentifier&gt;&lt;!-- bankA / FX-2026-0101 v3 --&gt;&lt;/tradeIdentifier&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="agreementDate"
+            data-slot-label="空欄3 (合意日要素)" aria-label="空欄3 合意日要素">
+            <option value="">-- 選択 --</option>
+            <option value="tradeDate">tradeDate</option>
+            <option value="agreementDate">agreementDate</option>
+            <option value="terminationDate">terminationDate</option>
+          </select>&gt;2027-02-01&lt;/...&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;effectiveDate&gt;2027-02-03&lt;/effectiveDate&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;payment&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;payerPartyReference href="bankA" /&gt;&lt;receiverPartyReference href="cptyB" /&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;paymentAmount&gt;&lt;currency&gt;USD&lt;/currency&gt;&lt;amount&gt;52000&lt;/amount&gt;&lt;/paymentAmount&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;/payment&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;<select class="builder-select" data-answer="sizeChange"
+            data-slot-label="空欄4 (現行推奨のレグ別増減コンテナ)" aria-label="空欄4 レグ別増減コンテナ">
+            <option value="">-- 選択 --</option>
+            <option value="notionalChange">notionalChange</option>
+            <option value="sizeChange">sizeChange</option>
+            <option value="priceChange">priceChange</option>
+          </select>&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;changeInNotionalAmount&gt;&lt;currency&gt;USD&lt;/currency&gt;&lt;amount&gt;<select class="builder-select" data-answer="4000000"
+            data-slot-label="空欄5 (部分解約額の表記：非負)" aria-label="空欄5 部分解約額">
+            <option value="">-- 選択 --</option>
+            <option value="-4000000">-4000000</option>
+            <option value="4000000">4000000</option>
+            <option value="6000000">6000000</option>
+          </select>&lt;/amount&gt;&lt;/changeInNotionalAmount&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;outstandingNotionalAmount&gt;&lt;currency&gt;USD&lt;/currency&gt;&lt;amount&gt;6000000&lt;/amount&gt;&lt;/outstandingNotionalAmount&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;/...&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;sizeChange&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;changeInNotionalAmount&gt;&lt;currency&gt;JPY&lt;/currency&gt;&lt;amount&gt;612000000&lt;/amount&gt;&lt;/changeInNotionalAmount&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;outstandingNotionalAmount&gt;&lt;currency&gt;JPY&lt;/currency&gt;&lt;amount&gt;918000000&lt;/amount&gt;&lt;/outstandingNotionalAmount&gt;<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&lt;/sizeChange&gt;<br>
+          &nbsp;&nbsp;&lt;/...&gt;<br>
+          &lt;/...&gt;
+        </div>
+
+        <div class="builder-actions">
+          <button type="button" class="btn btn-primary builder-check">解答を判定する</button>
+          <button type="button" class="btn btn-secondary builder-reset">やり直す</button>
+        </div>
+        <div class="quiz-feedback" aria-live="polite"></div>
+      </article>
+    </section>
+
+    <section class="source-box" aria-label="推奨一次ソース">
+      <h2>推奨一次ソース（確認先）</h2>
+      <ul>
+        <li><strong>ワークスペース XSD（一次根拠）</strong>:
+          <code>confirmation-5-12_xml/confirmation/fpml-business-events-5-12.xsd</code>（<code>AbstractEvent</code> :10、<code>BusinessEventIdentifier</code> :43、<code>MoneyRef</code> :445、<code>TerminatingEvent</code> :972、<code>TradeAmendmentContent</code> :982、<code>TradeChangeBase</code> :1001、<code>TradeLegPriceChange</code> :1058、<code>TradeLegSizeChange</code> :1075、<code>TradeNotionalChange</code> :1096、<code>AgreementAndEffectiveDates.model</code> :1395、<code>PostTradeEventsBase.model</code> :1491、<code>ReportingNotionalChange.model</code> :1817、<code>TradeAlterationPayment.model</code> :1844、<code>TradeLegFixedAmountChange.model</code> :1855、<code>TradeLegNotionalChange.model</code> :1862、<code>TradeNotionalChange.model</code> :1890 deprecated）、
+          <code>fpml-confirmation-processes-5-12.xsd</code>（<code>ExecutionAdvice</code> :305、<code>ExecutionNotification</code> :361、<code>RequestConfirmation</code> :535）、
+          <code>fpml-shared-5-12.xsd</code>（<code>MoneyBase</code> :2421、<code>NonNegativeMoney</code> :2484、<code>NotionalReference</code> :2568、<code>Payment</code> :2889、<code>PaymentDetails</code> :2993）、
+          <code>fpml-enum-5-12.xsd</code>（<code>NotionalChangeEnum</code> :2939）。
+        </li>
+        <li><strong>ワークスペース公式サンプル XML（一次事例）</strong>:
+          <code>business-processes/confirmation/msg-ex12-cd-request-increase-confirmation.xml</code>（<code>increase</code>）、
+          <code>msg-ex13-cd-request-full-termination-confirmation.xml</code>（全額解約 <code>outstanding=0</code>）、
+          <code>msg-ex14-cd-request-partial-termination-confirmation.xml</code>（部分解約）、
+          <code>msg-ex15-cd-request-amendment-confirmation.xml</code>（<code>amendment</code> のスナップショット送信・<code>tradeDate</code> 維持）、
+          <code>msg-ex20-request-partial-termination-zero-coupon-swap.xml</code> ＆
+          <code>msg-ex21-request-partial-termination-trs.xml</code>（現行推奨 <code>sizeChange</code> の公式使用例）、
+          <code>business-processes/execution-advice/msg-ex59-execution-advice-trade-amendment-F02-00.xml</code>（<code>amendment</code>＋<code>payment</code>＋<code>paymentDetails</code>）、
+          <code>msg-ex65-execution-advice-trade-partial-termination.xml</code>（<code>termination</code>＋<code>paymentDetails</code>）、
+          <code>business-processes/clearing/msg-ex05-clearingConfirmed-trade-terminated-due-to-netting.xml</code> ＆
+          <code>option-exercise-expiry/msg-ex103-clearing-confirmed-swaption-terminated.xml</code>（<code>terminatingEvent</code> の兄弟配置）。
+        </li>
+        <li><strong>関連リファレンス</strong>:
+          <a href="../reference/lifecycle-matrix.html">ライフサイクル対応マトリクス（L09 Amendment・Increase・Termination 反映済み）</a> /
+          <a href="../reference/fx-xml-patterns.html">FX 最小有効 XML テンプレート集（P17 Amendment・Increase・Termination 追記済み）</a> /
+          <a href="../reference/glossary.html">用語・XSD グロッサリ（L09 更新済み）</a>
+        </li>
+      </ul>
+    </section>
+
+    <section class="followup-box" aria-label="質問の案内">
+      <h2>疑問点があればエージェントに質問してください</h2>
+      <p>
+        「FX Option の部分解約（Put / Call 両通貨の <code>sizeChange</code> とプレミアム扱い）」「<code>ReportingNotionalChange.model</code> を使った MiFIR 向け増減報告の書き方」「FX Forward のロール（Rollover）を <code>amendment</code> で表す場合と旧取引 <code>termination</code>＋新取引 <code>trade</code> で表す場合の設計比較」など、気になる点があればそのままチャットで質問してください。準備ができたら L10（ノベーション Novation の表現）へ進みます。
+      </p>
+    </section>
+
+    <footer class="lesson-footer">
+      <div class="lesson-pager">
+        <a href="0008-correction-retraction-withdrawal-and-versioning.html">&larr; 前へ: L08 訂正・取消・バージョン管理の設計</a>
+        <span>次へ: L10 ノベーション（Novation）の表現（準備予定）</span>
+      </div>
+      <div class="site-disclaimer">
+        <p><strong>免責事項 (Disclaimer)</strong>: 本ドキュメントは個人の学習・研究目的でAIエージェント（Google Gemini）を用いて生成された私的な資料であり、「現状有姿（AS IS）」で提供されます。作成者は記載内容の正確性・完全性・最新性を保証せず、金融取引・法務・投資等の専門的助言を提供するものではありません。本情報の利用により生じたいかなる損害についても、作成者は一切の責任を負いません。</p>
+      </div>
+    </footer>
+  </main>
+
+  <script src="../assets/quiz.js"></script>
+</body>
+
+</html>

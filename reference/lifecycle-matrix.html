@@ -12,7 +12,7 @@
       <div class="site-brand">FpML 5.12 × FX Booking 学習ワークスペース</div>
       <div class="site-nav-links">
         <a href="../lessons/index.html">レッスン一覧</a>
-        <a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">最新: L08</a>
+        <a href="../lessons/0009-amendment-increase-and-termination.html">最新: L09</a>
         <a href="glossary.html">用語・XSD グロッサリ</a>
         <a href="lifecycle-matrix.html" class="active">ライフサイクル対応マトリクス</a>
         <a href="fx-xml-patterns.html">FX XML テンプレート集</a>
@@ -24,7 +24,7 @@
     <header class="lesson-header">
       <div class="lesson-meta">
         <span class="badge badge-ref">Reference 02</span>
-        <span class="badge badge-time">最終更新: L08 時点（訂正・撤回・Withdrawal・Cancel &amp; Rebook 設計反映）</span>
+        <span class="badge badge-time">最終更新: L09 時点（条件変更・増額・部分／全額解約の設計反映）</span>
       </div>
       <h1>FX デリバティブ ライフサイクル &times; FpML 5.12 メッセージ対応マトリクス</h1>
       <p class="lesson-subtitle">フロント Booking で発生する各イベントに対し、どのルートメッセージ・イベント要素・取消メッセージを使うかを一覧する対応表</p>
@@ -133,10 +133,10 @@
             <tr>
               <td>期中変更</td>
               <td>条件変更（Amendment）・増額（Increase）・部分／全額解約（Termination）</td>
-              <td><code>requestConfirmation</code> / <code>executionAdvice</code></td>
-              <td><code>amendment</code> / <code>increase</code> / <code>termination</code></td>
-              <td><span class="tag-planned">L09 で詳述</span></td>
-              <td>L09</td>
+              <td><code>requestConfirmation</code> / <code>executionAdvice</code>（<code>amendment</code> のみ <code>executionNotification</code> も可）</td>
+              <td><code>amendment</code>（<code>TradeAmendmentContent</code>） / <code>increase</code> / <code>terminatingEvent</code>＋<code>termination</code>（<code>TradeNotionalChange</code>・<code>sizeChange</code>）</td>
+              <td>いずれも新規 <code>correlationId</code>・<code>isCorrection=false</code> で開始。訂正は同一 <code>correlationId</code>＋<code>isCorrection=true</code>、撤回は <code>*Retracted</code></td>
+              <td><a href="../lessons/0009-amendment-increase-and-termination.html">L09</a></td>
             </tr>
             <tr>
               <td>権利移転</td>
@@ -274,7 +274,7 @@
             </tr>
             <tr>
               <td><strong>経済条件変更（Amendment）</strong><br>（双方の新たな合意による期中変更）</td>
-              <td><code>requestConfirmation</code> / <code>executionAdvice</code> / <code>executionNotification</code> 内の <code>amendment</code>（L09 詳述）</td>
+              <td><code>requestConfirmation</code> / <code>executionAdvice</code> / <code>executionNotification</code> 内の <code>amendment</code>（<a href="../lessons/0009-amendment-increase-and-termination.html">L09</a> 詳述）</td>
               <td><code>false</code>（初回）</td>
               <td>新規 <code>correlationId</code>、<code>sequenceNumber=1</code></td>
               <td>社内 <code>version</code> を +1、UTI 原則維持</td>
@@ -284,9 +284,56 @@
       </div>
     </section>
 
+    <section>
+      <h2>5. 条件変更・増額・部分／全額解約マトリクス（L09 確定分）</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>業務イベント</th>
+              <th>イベント要素 / XSD 型</th>
+              <th>取引指定とスナップショット</th>
+              <th>元本変化・フィー表現</th>
+              <th>FX 実務上の要点</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>条件変更（Amendment）</strong><br>（Value Date・Rate・Strike・Barrier 等）</td>
+              <td><code>amendment</code><br>(<code>TradeAmendmentContent</code>)</td>
+              <td>変更後の完全な <strong><code>trade</code>（必須）</strong>（<code>tradeIdentifier</code> 単独不可）</td>
+              <td>省略可 <code>ReportingNotionalChange.model</code>・<code>payment</code>（調整フィー）＋<code>paymentDetails</code></td>
+              <td><code>tradeDate</code> は当初約定日を維持し、変更合意日 <code>agreementDate</code>・効力日 <code>effectiveDate</code> と分離。<code>executionNotification</code> 収容可</td>
+            </tr>
+            <tr>
+              <td><strong>増額（Increase / Up-size）</strong><br>（他条件据置の元本積み増し）</td>
+              <td><code>increase</code><br>(<code>TradeNotionalChange</code>)</td>
+              <td><code>tradeIdentifier</code> または <code>originalTrade</code>（選択必須）＋省略可 <code>resultingTrade</code></td>
+              <td>現行推奨 <strong><code>sizeChange</code></strong> を 2 通貨並記（金額は非負 <code>NonNegativeMoney</code>）＋省略可 <code>payment</code></td>
+              <td><code>originalTrade</code> に <code>@id</code> を付与すれば <code>notionalReference</code> で紐付け可（<code>tradeIdentifier</code> のみの場合は省略）。<code>executionNotification</code> 不可</td>
+            </tr>
+            <tr>
+              <td><strong>部分解約（Partial Termination / Unwind）</strong></td>
+              <td><code>termination</code>（直前に省略可 <code>terminatingEvent</code>）<br>(<code>TradeNotionalChange</code>)</td>
+              <td><code>tradeIdentifier</code> または <code>originalTrade</code>（選択必須）＋省略可 <code>resultingTrade</code></td>
+              <td><code>sizeChange</code> を 2 通貨並記（<code>changeInNotionalAmount &gt; 0</code>、<code>outstandingNotionalAmount &gt; 0</code>）＋解約フィー <code>payment</code></td>
+              <td>解約額も非負で記載（負数は XSD エラー）。FX Swap 等で対象レグが曖昧になる場合は <code>resultingTrade</code> 併記やレグ別 ID で明確化</td>
+            </tr>
+            <tr>
+              <td><strong>全額解約（Full Termination / Full Unwind）</strong></td>
+              <td><code>termination</code>（直前に省略可 <code>terminatingEvent</code>）<br>(<code>TradeNotionalChange</code>)</td>
+              <td><code>tradeIdentifier</code> または <code>originalTrade</code>（選択必須）</td>
+              <td><code>sizeChange</code> で <strong><code>outstandingNotionalAmount = 0</code></strong> を指定＋解約フィー <code>payment</code></td>
+              <td><code>fullTermination</code> 専用要素は存在せず <code>outstanding = 0</code> で表現。<code>terminatingEvent</code> は <code>termination</code> の内側ではなく直前の兄弟要素</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <footer class="lesson-footer">
       <div class="lesson-pager">
-        <a href="../lessons/0008-correction-retraction-withdrawal-and-versioning.html">&larr; L08 訂正・取消・バージョン管理 へ戻る</a>
+        <a href="../lessons/0009-amendment-increase-and-termination.html">&larr; L09 条件変更・増額・解約 へ戻る</a>
         <a href="glossary.html">用語・XSD グロッサリを見る &rarr;</a>
       </div>
       <div class="site-disclaimer">
