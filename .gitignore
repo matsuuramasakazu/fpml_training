@@ -1,4 +1,10 @@
-.agents/skills
+__pycache__
+.agents/skills/grill*/
+.agents/skills/handoff/
+.agents/skills/research/
+.agents/skills/wait-what/
+.agents/skills/teach/
+
 skills-lock.json
 confirmation-5-12_xml
 .venv
